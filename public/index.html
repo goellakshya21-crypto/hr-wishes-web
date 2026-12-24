@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HR Wishes</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<main id="setup" class="login" hidden>
+  <h1>HR Wishes</h1>
+  <p>This page is not connected to its database yet. Run "Connect to website" on the laptop, then upload the files again.</p>
+</main>
+
+<main id="login" class="login" hidden>
+  <h1>HR Wishes</h1>
+  <p class="soft">Log in to send or schedule a mail.</p>
+  <form id="login-form" class="panel">
+    <div class="field"><label for="email">Email</label>
+      <input type="email" id="email" name="email" autocomplete="username" autocapitalize="none" spellcheck="false" required></div>
+    <div class="field"><label for="password">Password</label>
+      <div class="with-button"><input type="password" id="password" name="password" autocomplete="current-password" required>
+        <button type="button" id="peek" aria-pressed="false" aria-label="Show password">Show</button></div></div>
+    <label class="check"><input type="checkbox" id="remember"> Stay logged in on this device</label>
+    <p class="error" id="login-error" role="alert" hidden></p>
+    <button class="main wide" id="login-button">Log in</button>
+  </form>
+  <p class="soft small">Forgot your password, or need access? Ask the person who runs HR Wishes.</p>
+</main>
+
+<div id="app" hidden>
+  <div class="notice" id="test-mode" hidden>Test mode: every mail goes to the test address, not to employees.</div>
+  <header>
+    <h1>HR Wishes</h1>
+    <div class="account"><span class="soft" id="who"></span>
+      <button id="show-password">Change password</button><button id="log-out">Log out</button></div>
+  </header>
+  <main>
+    <p class="laptop" id="laptop" role="status"></p>
+
+    <form class="panel" id="password-form" hidden>
+      <h2>Change password</h2>
+      <input type="email" id="password-user" autocomplete="username" hidden>
+      <div class="field"><label for="old-password">Current password</label>
+        <input type="password" id="old-password" autocomplete="current-password" required></div>
+      <div class="field"><label for="new-password">New password (at least 10 characters)</label>
+        <input type="password" id="new-password" autocomplete="new-password" minlength="10" required></div>
+      <div class="field"><label for="repeat-password">Repeat it</label>
+        <input type="password" id="repeat-password" autocomplete="new-password" minlength="10" required></div>
+      <div class="bar"><button class="main" id="save-password">Save</button><button type="button" id="hide-password">Cancel</button></div>
+    </form>
+
+    <div class="cols">
+      <form class="panel" id="form">
+        <h2>New mail</h2>
+        <div class="field"><label for="to">Send to</label><select id="to"></select>
+          <div class="people" id="people" hidden></div></div>
+        <div class="field"><label for="subject">Subject</label><input type="text" id="subject" maxlength="200" required></div>
+        <div class="field"><label for="message">Message</label><textarea id="message" maxlength="10000" required></textarea>
+          <small>"Dear [name]" and the HR sign-off are added for you.</small></div>
+        <div class="field"><label for="at">Time, if you want to schedule it</label><input type="datetime-local" id="at"></div>
+        <div class="bar"><button class="main" id="send">Send now</button><button type="button" id="schedule">Schedule</button></div>
+      </form>
+      <section>
+        <h2>Mails</h2>
+        <div class="panel list" id="mails"></div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<div id="toast" role="status" hidden></div>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
