@@ -33,6 +33,7 @@
   <div class="notice" id="test-mode" hidden>Test mode: every mail goes to the test address, not to employees.</div>
   <header>
     <h1>HR Wishes</h1>
+    <nav aria-label="Pages"><button type="button" id="tab-today">Today</button><button type="button" id="tab-upcoming">Upcoming</button><button type="button" id="tab-mail">New mail</button></nav>
     <div class="account"><span class="soft" id="who"></span>
       <button id="show-password">Change password</button><button id="log-out">Log out</button></div>
   </header>
@@ -51,9 +52,33 @@
       <div class="bar"><button class="main" id="save-password">Save</button><button type="button" id="hide-password">Cancel</button></div>
     </form>
 
-    <div class="cols">
+    <section id="today">
+      <div class="bar title"><h2 id="day-title">Today</h2>
+        <label class="push">Show day <input type="date" id="day"></label>
+        <button type="button" class="main" id="send-all" hidden></button></div>
+      <p class="soft" id="auto-note"></p>
+      <div class="cols">
+        <div class="panel list" id="day-list"></div>
+        <form class="panel" id="wish" hidden>
+          <h2 id="w-title"></h2>
+          <p id="w-status" role="status"></p>
+          <div class="field"><label for="w-subject">Subject</label><input type="text" id="w-subject" maxlength="200"></div>
+          <div class="field"><label for="w-message">Message</label><textarea id="w-message" maxlength="10000"></textarea>
+            <small>"Dear [name]", the picture and the HR sign-off are added for you.</small> <small id="w-marks"></small></div>
+          <div class="field" id="w-time-box"><label for="w-time">Time on that day</label><input type="time" id="w-time"></div>
+          <div class="bar"><button type="button" id="w-send">Send now</button><button type="button" id="w-save"></button><button type="button" id="w-skip"></button></div>
+        </form>
+      </div>
+    </section>
+
+    <section id="upcoming" hidden>
+      <div class="bar title"><h2>Next 90 days</h2><span class="soft">Open a wish to change or schedule it.</span></div>
+      <div class="panel list scroll"><table><thead><tr><th>Date</th><th>Occasion</th><th>Who</th><th>Department</th><th>Status</th><th></th></tr></thead><tbody id="upcoming-rows"></tbody></table></div>
+    </section>
+
+    <div class="cols" id="mail" hidden>
       <form class="panel" id="form">
-        <h2>New mail</h2>
+        <h2 id="form-title">New mail</h2>
         <div class="field"><label for="kind">Type of mail</label><select id="kind">
             <option value="message">Your own message</option>
             <option value="birthday">Birthday wish</option>
@@ -65,8 +90,9 @@
         <div class="field"><label for="subject">Subject</label><input type="text" id="subject" maxlength="200" required></div>
         <div class="field"><label for="message">Message</label><textarea id="message" maxlength="10000" required></textarea>
           <small>"Dear [name]" and the HR sign-off are added for you.</small></div>
-        <div class="field"><label for="at">Time, if you want to schedule it</label><input type="datetime-local" id="at"></div>
-        <div class="bar"><button class="main" id="send">Send now</button><button type="button" id="schedule">Schedule</button></div>
+        <div class="field"><label for="at" id="at-label">Time, if you want to schedule it</label><input type="datetime-local" id="at"></div>
+        <div class="bar"><button class="main" id="main-button">Send now</button><button type="button" id="other-button">Schedule</button>
+          <button type="button" id="stop-editing" hidden>Stop editing</button></div>
       </form>
       <section>
         <h2>Mails</h2>

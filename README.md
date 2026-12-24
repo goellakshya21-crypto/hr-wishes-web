@@ -18,9 +18,10 @@ The laptop only makes outgoing connections, so nothing on it is open to the inte
 ## Features
 
 - Log in, change password, and optionally stay logged in
+- **Today** and **Upcoming**: everyone who has a birthday, work anniversary or festival in the next 90 days. Change the text, send now, schedule, skip or cancel
 - Send your own message, a birthday wish, a work anniversary wish or a festival greeting
 - Send to everyone, one department, or chosen people
-- Send now or schedule, with cancel and "Send again"
+- Send now or schedule; edit or cancel a scheduled mail, and "Send again" if something went wrong
 - Shows whether the laptop is on
 - Works on phones
 
@@ -29,7 +30,8 @@ The laptop only makes outgoing connections, so nothing on it is open to the inte
 - **The database enforces the rules.** Row-level security decides what each login may do: senders can write mails, and only the laptop can report on them. The page's code and key are public, and that is safe.
 - **No duplicate emails.** A mail is claimed in the database before it is sent, and progress is saved per person. After a crash or a lost connection, "Send again" reaches only the people who have not had it.
 - **One wish per day.** If someone sends a birthday wish by hand, the automatic one for that day does not go out as well.
-- **Little personal data online.** Names, departments and employee IDs are stored online. Email addresses and birthdays never leave the laptop.
+- **The laptop decides.** The website only asks for a wish to be sent, changed or skipped. The laptop checks that against what it has already sent, so an outdated page can never cause a second email.
+- **Little personal data online.** Names, departments and employee IDs are stored online, and for the next 90 days who gets which wish on which day. Email addresses, birth years, years of service and the employee list itself never leave the laptop.
 - **No framework or build step.** The page is plain HTML, CSS and JavaScript with a strict content security policy.
 
 ## What is in this repository
