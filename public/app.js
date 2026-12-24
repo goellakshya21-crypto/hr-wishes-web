@@ -16,7 +16,8 @@ async function run(button, action) {
   if (button) button.disabled = true;
   try { await action(); } catch (e) { if (!e.loggedOut) toast(e.message, true); } finally { if (button) button.disabled = false; }
 }
-const when = s => new Date(s).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+const when = s => new Date(s).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit',
+  ...(new Date(s).getFullYear() !== new Date().getFullYear() && { year: 'numeric' }) });
 const people = n => n + (n === 1 ? ' person' : ' people');
 function view(name) { for (const id of ['setup', 'login', 'app']) $(id).hidden = id !== name; }
 
@@ -133,13 +134,30 @@ async function loadPeople() {
   const departments = [...new Set(S.people.map(p => p.department))].filter(Boolean).sort();
   $('to').replaceChildren(option('', 'Choose who gets it…'), option('all', `Everyone (${S.people.length})`),
     ...departments.map(d => option('dept:' + d, d + ' department')), option('pick', 'Choose people…'));
+  const names = {};
+  for (const p of S.people) names[p.name] = (names[p.name] || 0) + 1;
   $('people').replaceChildren(...S.people.map(p => {
     const l = el('label', '', 'check'), c = el('input'); c.type = 'checkbox'; c.value = p.employee_id;
-    l.append(c, p.department ? `${p.name} (${p.department})` : p.name); return l;
+    l.append(c, p.name + (p.department ? ` (${p.department})` : '') + (names[p.name] > 1 ? `, ID ${p.employee_id}` : '')); return l;
   }));
   $('people').hidden = true;
 }
 $('to').onchange = () => $('people').hidden = $('to').value !== 'pick';
+
+const STANDARD = ' Leave the subject and message empty to use the standard text.';
+const KINDS = {  // [name in the list of mails, explanation]
+  message: ['', ''],
+  birthday: ['Birthday wish', 'Comes with a birthday picture.' + STANDARD],
+  anniversary: ['Work anniversary wish', 'Comes with an anniversary picture and the number of years.' + STANDARD],
+  festival: ['Festival greeting', 'Comes with a festive picture. Write the greeting yourself, for example "Happy Diwali".'],
+};
+const hasStandardText = kind => kind === 'birthday' || kind === 'anniversary';
+function drawKind() {
+  $('kind-help').textContent = KINDS[$('kind').value][1];
+  $('subject').required = $('message').required = !hasStandardText($('kind').value);
+}
+$('kind').onchange = drawKind;
+$('form').onreset = () => setTimeout(drawKind);  // the fields change just after this event
 function chosen() {
   const to = $('to').value;
   if (!to) return [];
@@ -149,9 +167,9 @@ function chosen() {
 
 const submit = later => run(later ? $('schedule') : $('send'), async () => {
   if (!$('form').reportValidity()) return;
-  const recipients = chosen(), mail = { recipients, subject: $('subject').value.trim(), message: $('message').value.trim() };
+  const recipients = chosen(), kind = $('kind').value, mail = { recipients, kind, subject: $('subject').value.trim(), message: $('message').value.trim() };
   if (!recipients.length) throw new Error('Choose who to send it to.');
-  if (!mail.subject || !mail.message) throw new Error('Please fill in both the subject and the message.');
+  if (!hasStandardText(kind) && !(mail.subject && mail.message)) throw new Error('Please fill in both the subject and the message.');
   if (later) {
     if (!$('at').value) throw new Error('Choose a date and time.');
     if (new Date($('at').value) <= new Date()) throw new Error('Choose a time in the future.');
@@ -189,14 +207,15 @@ async function loadMails() {
   const names = Object.fromEntries(S.people.map(p => [p.employee_id, p.name]));
   $('mails').replaceChildren(...mails.map(m => {
     const box = el('div', '', 'mail'), bar = el('div', '', 'bar');
+    const kind = (KINDS[m.kind] || KINDS.message)[0], title = m.subject || kind;
     const first = m.recipients.slice(0, 3).map(id => names[id] || id).join(', ');
     const button = (text, path, question) => { const b = el('button', text); b.type = 'button'; bar.append(b); b.onclick = () => run(b, async () => {
       if (question && !confirm(question)) return;
       try { await data('rpc/' + path, 'POST', { mail_id: m.id }); } finally { await loadMails(); }
     }); };
-    if (m.status === 'failed' || m.status === 'missed') button('Send again', 'send_again', `Send "${m.subject}" to everyone who has not had it yet?`);
+    if (m.status === 'failed' || m.status === 'missed') button('Send again', 'send_again', `Send "${title}" to everyone who has not had it yet?`);
     if (['waiting', 'failed', 'missed'].includes(m.status)) button('Cancel', 'cancel_mail');
-    box.append(el('strong', m.subject), el('small', 'To ' + first + (m.recipients.length > 3 ? ` and ${m.recipients.length - 3} more` : '')),
+    box.append(el('strong', title), el('small', (m.subject && kind ? kind + ' to ' : 'To ') + first + (m.recipients.length > 3 ? ` and ${m.recipients.length - 3} more` : '')),
       el('div', statusText(m), 'status ' + m.status), el('small', `${when(m.created_at)} by ${m.created_by_email}`));
     if (bar.children.length) box.append(bar);
     return box;

@@ -54,6 +54,12 @@
     <div class="cols">
       <form class="panel" id="form">
         <h2>New mail</h2>
+        <div class="field"><label for="kind">Type of mail</label><select id="kind">
+            <option value="message">Your own message</option>
+            <option value="birthday">Birthday wish</option>
+            <option value="anniversary">Work anniversary wish</option>
+            <option value="festival">Festival greeting</option></select>
+          <small id="kind-help"></small></div>
         <div class="field"><label for="to">Send to</label><select id="to"></select>
           <div class="people" id="people" hidden></div></div>
         <div class="field"><label for="subject">Subject</label><input type="text" id="subject" maxlength="200" required></div>

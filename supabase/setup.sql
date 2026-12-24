@@ -22,8 +22,8 @@ create table if not exists public.mails (
   created_by uuid references auth.users (id) on delete set null,
   created_by_email text not null default '',
   recipients text[] not null check (cardinality(recipients) between 1 and 20000),
-  subject text not null check (length(btrim(subject)) between 1 and 200),
-  message text not null check (length(btrim(message)) between 1 and 10000),
+  subject text not null,
+  message text not null,
   send_at timestamptz not null default now(),
   status text not null default 'waiting'
     check (status in ('waiting', 'sending', 'sent', 'failed', 'missed', 'cancelled')),
@@ -32,6 +32,14 @@ create table if not exists public.mails (
   note text not null default '',
   taken_by text not null default ''  -- the laptop that is sending it, so a second one never sends it too
 );
+alter table public.mails add column if not exists kind text not null default 'message';
+-- A birthday or anniversary wish may be left empty; the laptop then uses the standard text.
+alter table public.mails
+  drop constraint if exists mails_kind_check, drop constraint if exists mails_subject_check, drop constraint if exists mails_message_check;
+alter table public.mails
+  add constraint mails_kind_check check (kind in ('message', 'birthday', 'anniversary', 'festival')),
+  add constraint mails_subject_check check (length(btrim(subject)) between (kind in ('message', 'festival'))::int and 200),
+  add constraint mails_message_check check (length(btrim(message)) between (kind in ('message', 'festival'))::int and 10000);
 create index if not exists mails_open on public.mails (send_at) where status in ('waiting', 'sending');
 
 -- One row: when the laptop was last connected.
@@ -107,7 +115,7 @@ end $$;
 revoke all on public.members, public.people, public.mails, public.laptop from anon, authenticated;
 grant select, insert, update, delete on public.people to authenticated;
 grant select on public.mails to authenticated;
-grant insert (recipients, subject, message, send_at) on public.mails to authenticated;
+grant insert (kind, recipients, subject, message, send_at) on public.mails to authenticated;
 grant update (status, sent, total, note, taken_by) on public.mails to authenticated;
 grant select on public.laptop to authenticated;
 
