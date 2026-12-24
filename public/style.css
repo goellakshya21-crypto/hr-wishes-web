@@ -45,6 +45,7 @@ button:disabled { opacity:.5; cursor:default; }
 .wide { width:100%; }
 .account button, .mail button { font-size:14px; padding:4px 10px; }
 :focus-visible { outline:3px solid #7aa7e8; outline-offset:1px; }
+.under { display:block; margin-top:8px; padding:4px 10px; }
 .bar { display:flex; flex-wrap:wrap; gap:10px; }
 .error { color:#a11; font-size:14px; margin:0 0 14px !important; }
 

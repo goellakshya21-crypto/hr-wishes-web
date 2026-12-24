@@ -64,7 +64,8 @@
           <p id="w-status" role="status"></p>
           <div class="field"><label for="w-subject">Subject</label><input type="text" id="w-subject" maxlength="200"></div>
           <div class="field"><label for="w-message">Message</label><textarea id="w-message" maxlength="10000"></textarea>
-            <small>"Dear [name]", the picture and the HR sign-off are added for you.</small> <small id="w-marks"></small></div>
+            <small>"Dear [name]", the picture and the HR sign-off are added for you.</small> <small id="w-marks"></small>
+            <button type="button" class="small under" id="w-clear">Clear and write my own</button></div>
           <div class="field" id="w-time-box"><label for="w-time">Time on that day</label><input type="time" id="w-time"></div>
           <div class="bar"><button type="button" id="w-send">Send now</button><button type="button" id="w-save"></button><button type="button" id="w-skip"></button></div>
         </form>
@@ -85,11 +86,14 @@
             <option value="anniversary">Work anniversary wish</option>
             <option value="festival">Festival greeting</option></select>
           <small id="kind-help"></small></div>
+        <div class="field" id="ready-box" hidden><label for="ready" id="ready-label"></label><select id="ready"></select>
+          <small id="ready-note" role="status"></small></div>
         <div class="field"><label for="to">Send to</label><select id="to"></select>
           <div class="people" id="people" hidden></div></div>
         <div class="field"><label for="subject">Subject</label><input type="text" id="subject" maxlength="200" required></div>
         <div class="field"><label for="message">Message</label><textarea id="message" maxlength="10000" required></textarea>
-          <small>"Dear [name]" and the HR sign-off are added for you.</small></div>
+          <small>"Dear [name]" and the HR sign-off are added for you.</small> <small id="marks"></small>
+          <button type="button" class="small under" id="clear-text" hidden>Clear and write my own</button></div>
         <div class="field"><label for="at" id="at-label">Time, if you want to schedule it</label><input type="datetime-local" id="at"></div>
         <div class="bar"><button class="main" id="main-button">Send now</button><button type="button" id="other-button">Schedule</button>
           <button type="button" id="stop-editing" hidden>Stop editing</button></div>
@@ -104,6 +108,7 @@
 
 <div id="toast" role="status" hidden></div>
 <script src="config.js"></script>
+<script src="texts.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

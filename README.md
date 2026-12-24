@@ -20,6 +20,7 @@ The laptop only makes outgoing connections, so nothing on it is open to the inte
 - Log in, change password, and optionally stay logged in
 - **Today** and **Upcoming**: everyone who has a birthday, work anniversary or festival in the next 90 days. Change the text, send now, schedule, skip or cancel
 - Send your own message, a birthday wish, a work anniversary wish or a festival greeting
+- Ready-made texts for birthdays, work anniversaries and 21 festivals: use one as it is, edit it, or clear it and write your own
 - Send to everyone, one department, or chosen people
 - Send now or schedule; edit or cancel a scheduled mail, and "Send again" if something went wrong
 - Shows whether the laptop is on
@@ -39,6 +40,7 @@ The laptop only makes outgoing connections, so nothing on it is open to the inte
 | Path | What it is |
 |---|---|
 | `public/` | The web page |
+| `public/texts.js` | The ready-made texts |
 | `supabase/setup.sql` | Tables, functions and access rules |
 | `supabase/add_logins.sql` | Gives logins access |
 | `vercel.json` | Hosting settings and security headers |

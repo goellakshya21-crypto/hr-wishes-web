@@ -3,10 +3,11 @@ const $ = id => document.getElementById(id);
 const { url, key } = window.HR_WISHES;
 const STORE = 'hr-wishes-login';
 const S = { login: null, people: [], laptopOn: false, auto: '', page: 'today',
-  editing: null, typed: false };  // the form on New mail: the scheduled mail that is being changed, and whether someone typed something
+  editing: null, typed: false, ready: '' };  // the form on New mail: the scheduled mail that is being changed, whether someone typed something, and the ready-made text
 
 /* ---------- small helpers ---------- */
 function el(tag, text, cls) { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; }
+const option = (value, text) => { const o = el('option', text); o.value = value; return o; };
 let toastTimer;
 function toast(text, bad) {
   $('toast').textContent = text; $('toast').className = bad ? 'bad' : ''; $('toast').hidden = false;
@@ -146,7 +147,6 @@ async function loadPeople() {
     page = await data(`people?select=employee_id,name,department&order=name,employee_id&limit=1000&offset=${S.people.length}`);
     S.people.push(...page);
   }
-  const option = (value, text) => { const o = el('option', text); o.value = value; return o; };
   const departments = [...new Set(S.people.map(p => p.department))].filter(Boolean).sort();
   $('to').replaceChildren(option('', 'Choose who gets it…'), option('all', `Everyone (${S.people.length})`),
     ...departments.map(d => option('dept:' + d, d + ' department')), option('pick', 'Choose people…'));
@@ -159,14 +159,53 @@ async function loadPeople() {
   $('people').hidden = true;
 }
 
-const STANDARD = ' Leave the subject and message empty to use the standard text.';
 const KINDS = {  // [name in the list of mails, explanation]
   message: ['', ''],
-  birthday: ['Birthday wish', 'Comes with a birthday picture.' + STANDARD],
-  anniversary: ['Work anniversary wish', 'Comes with an anniversary picture and the number of years.' + STANDARD],
-  festival: ['Festival greeting', 'Comes with a festive picture. Write the greeting yourself, for example "Happy Diwali".'],
+  birthday: ['Birthday wish', 'Comes with a birthday picture.'],
+  anniversary: ['Work anniversary wish', 'Comes with an anniversary picture.'],
+  festival: ['Festival greeting', 'Comes with a festive picture.'],
 };
-const hasStandardText = kind => kind === 'birthday' || kind === 'anniversary';
+
+/* ---------- ready-made texts, from texts.js: [name, subject, message] ---------- */
+const readyTexts = () => window.READY_TEXTS[$('kind').value] || [];
+const hasText = () => !!($('subject').value.trim() || $('message').value.trim());
+const findText = texts => texts.findIndex(t => t[1] === $('subject').value.trim() && t[2] === $('message').value.trim());
+const isOwnText = () => hasText() && findText(Object.values(window.READY_TEXTS).flat()) < 0;  // so it would be a pity to lose it
+function fillText(choice) {
+  const text = readyTexts()[choice];  // none for "write my own"
+  S.ready = $('ready').value = choice;
+  $('subject').value = text ? text[1] : ''; $('message').value = text ? text[2] : '';
+  drawForm(); noteFestival().catch(() => {});
+}
+// The list for this type of mail, showing the text that is in the form
+function listTexts() {
+  const texts = readyTexts(), festival = $('kind').value === 'festival', found = findText(texts);
+  $('ready-label').textContent = festival ? 'Festival' : 'Ready-made text';
+  $('ready').replaceChildren(...(festival ? [option('', 'Choose the festival…')] : []), ...texts.map((t, i) => option(String(i), t[0])),
+    option('own', festival ? 'Another festival, write my own' : 'Write my own'));
+  S.ready = $('ready').value = found >= 0 ? String(found) : festival && !hasText() ? '' : 'own';
+  drawForm(); noteFestival().catch(() => {});
+}
+$('kind').onchange = () => {
+  const own = isOwnText(), first = { message: 'own', festival: '' }[$('kind').value] ?? '0';
+  listTexts();
+  if (!own || (first === '0' && confirm('Replace the text in the form with the ready-made one?'))) fillText(first);
+};
+$('ready').onchange = () => {
+  const choice = $('ready').value;
+  if (isOwnText() && !confirm(choice === 'own' ? 'Delete the text you have changed?' : 'Replace the text you have changed with the ready-made one?')) $('ready').value = S.ready;
+  else fillText(choice);
+};
+$('clear-text').onclick = () => { if (isOwnText() && !confirm('Delete the text you have changed?')) return; fillText('own'); $('subject').focus(); };
+// The festivals in the laptop's list go out to everyone by themselves, so say so before someone sends a second mail
+async function noteFestival() {
+  $('ready-note').textContent = '';
+  const name = $('kind').value === 'festival' && (readyTexts()[S.ready] || [])[0];
+  if (!name) return;
+  const [wish] = (await data(`wishes?select=*&occasion=eq.${encodeURIComponent('festival: ' + name)}&day=gte.${localDate()}&order=day&limit=1`)).map(expected);
+  if (!wish || !(wish.status === 'scheduled' || (wish.status === 'ready' && S.auto)) || (readyTexts()[S.ready] || [])[0] !== name) return;
+  $('ready-note').textContent = `Everyone already gets a ${name} mail on ${dayName(wish.day, { day: 'numeric', month: 'long' })} by itself. To change that one, open it on Upcoming. A mail from here is an extra one.`;
+}
 function drawForm() {
   $('form-title').textContent = S.editing ? 'Edit mail' : 'New mail';
   $('at-label').textContent = S.editing ? 'Goes out at' : 'Time, if you want to schedule it';
@@ -175,11 +214,14 @@ function drawForm() {
   $('stop-editing').hidden = !S.editing;
   $('people').hidden = $('to').value !== 'pick';
   $('kind-help').textContent = KINDS[$('kind').value][1];
-  $('subject').required = $('message').required = !hasStandardText($('kind').value);
+  $('ready-box').hidden = $('clear-text').hidden = !readyTexts().length;
+  $('clear-text').disabled = !hasText();
+  const marks = ['[name]', '[years]'].filter(m => ($('subject').value + $('message').value).includes(m));
+  $('marks').textContent = marks.length ? `The laptop fills in ${marks.join(' and ')} for each person.` : '';
 }
-$('kind').onchange = $('to').onchange = drawForm;
-$('form').oninput = () => S.typed = true;
-$('form').onreset = () => { S.editing = null; S.typed = false; setTimeout(drawForm); };  // the fields change just after this event
+$('to').onchange = drawForm;
+$('form').oninput = () => { S.typed = true; drawForm(); };
+$('form').onreset = () => { S.editing = null; S.typed = false; setTimeout(listTexts); };  // the fields change just after this event
 const group = to => S.people.filter(p => to === 'all' || p.department === to.slice(5)).map(p => p.employee_id);
 function chosen() {
   const to = $('to').value;
@@ -200,7 +242,8 @@ async function edit(m) {
   $('kind').value = m.kind; $('subject').value = m.subject; $('message').value = m.message;
   const at = new Date(m.send_at);
   $('at').value = at > new Date() ? new Date(at - at.getTimezoneOffset() * 60000).toISOString().slice(0, 16) : '';
-  drawForm(); $('form').scrollIntoView(); $('subject').focus({ preventScroll: true });
+  if (!hasText() && m.kind !== 'festival') fillText('0');  // written before there were ready-made texts, for the standard one
+  listTexts(); $('form').scrollIntoView(); $('subject').focus({ preventScroll: true });
   if (gone) toast(people(gone) + ' no longer in the employee list, so left out of this mail.');
 }
 $('stop-editing').onclick = () => { if (!S.typed || confirm('Stop without saving your changes?')) $('form').reset(); };
@@ -209,7 +252,7 @@ const submit = (button, later) => run(button, async () => {
   if (!$('form').reportValidity()) return;
   const recipients = chosen(), kind = $('kind').value, mail = { recipients, kind, subject: $('subject').value.trim(), message: $('message').value.trim() };
   if (!recipients.length) throw new Error('Choose who to send it to.');
-  if (!hasStandardText(kind) && !(mail.subject && mail.message)) throw new Error('Please fill in both the subject and the message.');
+  if (!(mail.subject && mail.message)) throw new Error('Please fill in both the subject and the message.');
   if (later) {
     if (!$('at').value) throw new Error('Choose a date and time.');
     if (new Date($('at').value) <= new Date()) throw new Error('Choose a time in the future.');
@@ -353,12 +396,17 @@ function drawDay() {
   $('w-status').textContent = [wishStatus(w), w.note, w.changed_by && 'Last changed on the website by ' + w.changed_by].filter(Boolean).join('. ');
   $('w-subject').readOnly = $('w-message').readOnly = !change;
   $('w-marks').textContent = (w.subject + w.message).includes('[years]') ? 'The laptop fills in [years].' : (w.subject + w.message).includes('[name]') ? 'The laptop fills in [name].' : '';
-  $('w-send').hidden = !change; $('w-save').hidden = $('w-time-box').hidden = !change || w.day < localDate();
+  $('w-send').hidden = $('w-clear').hidden = !change; $('w-save').hidden = $('w-time-box').hidden = !change || w.day < localDate();
   $('w-save').textContent = scheduled ? 'Save changes' : 'Schedule';
   $('w-send').className = later || scheduled ? '' : 'main'; $('w-save').className = later || scheduled ? 'main' : '';
   $('w-skip').hidden = w.status === 'sent' || w.status === 'cancelled';
   $('w-skip').textContent = { skipped: 'Undo skip', scheduled: 'Cancel schedule' }[w.status] || 'Skip';
 }
+
+$('w-clear').onclick = () => {
+  if (W.typed && !confirm('Delete the text you have changed?')) return;
+  $('w-subject').value = $('w-message').value = ''; W.typed = true; $('w-subject').focus();
+};
 
 function wishTime(day) {
   const at = new Date(`${day}T${$('w-time').value}`);
