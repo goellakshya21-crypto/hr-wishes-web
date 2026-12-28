@@ -14,7 +14,6 @@ $('staff').innerHTML = `
       <div class="field"><label for="p-dept">Department (optional)</label><input type="text" id="p-dept"></div>
       <div class="field"><label for="p-dob">Birthday</label><input type="date" id="p-dob"></div>
       <div class="field"><label for="p-join">Joining date, for the work anniversary</label><input type="date" id="p-join"></div>
-      <div class="field"><label for="p-wed">Wedding date, for the wedding anniversary</label><input type="date" id="p-wed"></div>
       <div class="field"><label for="p-id">Employee ID (optional)</label><input type="text" id="p-id"></div>
       <label class="check"><input type="checkbox" id="p-active"> Currently working here</label>
     </div>
@@ -27,7 +26,7 @@ $('staff').innerHTML = `
     <p>Choose your file. It gets cleaned and checked first, and nothing is saved until you say so.</p>
     <ul class="soft">
       <li>One row per person, with at least a <strong>Name</strong> and an <strong>Email</strong> column.</li>
-      <li><strong>Date of birth</strong> gives a birthday mail, <strong>Joining date</strong> a work anniversary mail and <strong>Wedding date</strong> a wedding anniversary mail.</li>
+      <li><strong>Date of birth</strong> gives a birthday mail and <strong>Joining date</strong> a work anniversary mail.</li>
       <li>If a date is empty, that mail is not sent. The columns can be in any order, and extra columns are ignored.</li></ul>
     <div class="grid">
       <div class="field"><label for="i-file">Excel or CSV file</label><input type="file" id="i-file" accept=".xlsx,.xlsm,.csv,.txt"></div>
@@ -48,20 +47,20 @@ $('staff').innerHTML = `
         <p class="soft">Correct anything that is wrong, then tick the row to include it. Rows without a tick are left out.</p>
         <div id="i-flagged"></div></div>
       <div id="i-ready-box"><h3 id="i-ready-title"></h3>
-        <div class="scroll"><table><thead><tr><th></th><th>Name</th><th>Email</th><th>Department</th><th>Birthday</th><th>Joined</th><th>Wedding</th><th>What was cleaned</th></tr></thead><tbody id="i-rows"></tbody></table></div></div>
+        <div class="scroll"><table><thead><tr><th></th><th>Name</th><th>Email</th><th>Department</th><th>Birthday</th><th>Joined</th><th>What was cleaned</th></tr></thead><tbody id="i-rows"></tbody></table></div></div>
       <p><button type="button" class="main" id="i-save"></button></p>
     </div>
   </div>
 
-  <div class="panel list scroll"><table><thead><tr><th>ID</th><th>Name and email</th><th>Department</th><th>Birthday</th><th>Joined</th><th>Wedding</th><th></th></tr></thead><tbody id="s-rows"></tbody></table></div>`;
+  <div class="panel list scroll"><table><thead><tr><th>ID</th><th>Name and email</th><th>Department</th><th>Birthday</th><th>Joined</th><th></th></tr></thead><tbody id="s-rows"></tbody></table></div>`;
 
 const longDate = s => s ? new Date(s + 'T00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
 const isoOr = s => /^\d{4}-\d\d-\d\d$/.test(s) ? longDate(s) : s;
 const readFile = f => new Promise((ok, bad) => { const r = new FileReader(); r.onload = () => ok({ name: f.name, data: r.result.split(',')[1] || '' }); r.onerror = () => bad(new Error('Could not read ' + f.name)); r.readAsDataURL(f); });
 
 /* ---------- the list ---------- */
-const FIELD_INPUTS = { name: 'p-name', email: 'p-email', department: 'p-dept', date_of_birth: 'p-dob', joining_date: 'p-join', wedding_date: 'p-wed', employee_id: 'p-id' };
-const DATE_FIELDS = ['date_of_birth', 'joining_date', 'wedding_date'];
+const FIELD_INPUTS = { name: 'p-name', email: 'p-email', department: 'p-dept', date_of_birth: 'p-dob', joining_date: 'p-join', employee_id: 'p-id' };
+const DATE_FIELDS = ['date_of_birth', 'joining_date'];
 let editing = null;  // the row being changed, as it was when the form opened
 const rowOf = r => ({ row: r.row, employee_id: r.employee_id, name: r.name, email: r.email });
 async function loadStaff() {
@@ -84,7 +83,7 @@ async function loadStaff() {
     tr.append(el('td', r.employee_id), name, el('td', r.department), ...DATE_FIELDS.map(f => el('td', isoOr(r[f]), 'date')), last);
     return tr;
   }));
-  if (!found.rows.length) { const tr = el('tr'), td = el('td', 'Nobody yet. Add an employee or import from Excel.', 'soft'); td.colSpan = 7; tr.append(td); $('s-rows').append(tr); }
+  if (!found.rows.length) { const tr = el('tr'), td = el('td', 'Nobody yet. Add an employee or import from Excel.', 'soft'); td.colSpan = 6; tr.append(td); $('s-rows').append(tr); }
 }
 function closePanels() { $('s-form').hidden = $('i-panel').hidden = true; }
 function openForm(r) {
@@ -112,7 +111,7 @@ $('s-undo').onclick = async e => {
 
 /* ---------- import from Excel ---------- */
 let review = null, columnChoice = null;
-const FIELD_LABELS = { '': 'Not used', name: 'Name', first_name: 'First name', last_name: 'Last name', email: 'Email', date_of_birth: 'Date of birth', joining_date: 'Joining date', wedding_date: 'Wedding date', leaving_date: 'Leaving date', department: 'Department', employee_id: 'Employee ID', active: 'Status' };
+const FIELD_LABELS = { '': 'Not used', name: 'Name', first_name: 'First name', last_name: 'Last name', email: 'Email', date_of_birth: 'Date of birth', joining_date: 'Joining date', leaving_date: 'Leaving date', department: 'Department', employee_id: 'Employee ID', active: 'Status' };
 const newSource = () => { $('i-result').hidden = true; columnChoice = null; $('i-order').value = 'auto'; };
 $('s-import').onclick = () => { closePanels(); $('i-panel').hidden = false; newSource(); $('i-file').focus(); };
 $('i-cancel').onclick = closePanels;

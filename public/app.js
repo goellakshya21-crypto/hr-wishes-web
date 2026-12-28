@@ -165,7 +165,6 @@ const KINDS = {  // [name in the list of mails, explanation]
   message: ['', ''],
   birthday: ['Birthday wish', 'Comes with a birthday picture.'],
   anniversary: ['Work anniversary wish', 'Comes with an anniversary picture.'],
-  wedding: ['Wedding anniversary wish', 'Comes with a wedding anniversary picture.'],
   festival: ['Festival greeting', 'Comes with a festive picture.'],
 };
 
@@ -353,7 +352,7 @@ const MOVE = 30;  // how many days after its own day a wish can go out
 const W = { rows: [], current: null, typed: false, isToday: true, day: '' };  // current: the wish in the form, as it was when it was opened
 const localDate = (plus = 0) => { const d = new Date(); d.setDate(d.getDate() + plus); return d.toLocaleDateString('en-CA'); };  // YYYY-MM-DD
 const dayName = (day, style) => new Date(day + 'T00:00').toLocaleDateString([], style);
-const label = s => ({ anniversary: 'Work anniversary', wedding: 'Wedding anniversary' })[s] || s[0].toUpperCase() + s.slice(1);
+const label = s => s === 'anniversary' ? 'Work anniversary' : s[0].toUpperCase() + s.slice(1);
 const isPast = at => new Date(at) <= new Date();
 const canSend = w => ['ready', 'cancelled', 'failed'].includes(w.status);
 
