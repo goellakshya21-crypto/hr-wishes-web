@@ -25,7 +25,7 @@ The laptop only makes outgoing connections, so nothing on it is open to the inte
 - Ready-made texts for birthdays, anniversaries and 21 festivals: use one as it is, edit it, or clear it and write your own
 - Send to everyone, one department, or chosen people
 - Send now or schedule; edit or cancel a scheduled mail, and "Send again" if something went wrong
-- Shows whether the laptop is on
+- Shows whether the laptop is on, and whether mails go to a test address or to the employees
 - Works on phones
 
 ## Design choices
@@ -35,6 +35,7 @@ The laptop only makes outgoing connections, so nothing on it is open to the inte
 - **One wish per day.** If someone sends a birthday wish by hand, the automatic one for that day does not go out as well.
 - **The laptop decides.** The website only asks for a wish to be sent, changed or skipped. The laptop checks that against what it has already sent, so an outdated page can never cause a second email.
 - **Little personal data online.** Names, departments and employee IDs are stored online, and for the next 90 days who gets which wish on which day. The employee list itself is kept on the laptop. The People page asks the laptop for it: the request and the answer pass through the database, the request is cleared as soon as the laptop has it, and the answer is deleted once the page has it, or after 15 minutes at the latest while the laptop is on. Only the person who asked can read it.
+- **Test mode first.** Every mail goes to one test address until someone switches that off on the laptop itself, after seeing who will get mail and what is still scheduled. The website cannot change it.
 - **No framework or build step.** The page is plain HTML, CSS and JavaScript with a strict content security policy.
 
 ## What is in this repository

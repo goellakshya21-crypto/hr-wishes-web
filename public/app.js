@@ -282,7 +282,8 @@ function drawLaptop(laptop) {
   const seen = laptop && laptop.last_seen && new Date(laptop.last_seen);
   S.laptopOn = !!seen && Date.now() - seen < 3 * 60000;
   $('laptop').className = S.laptopOn ? 'laptop on' : 'laptop';
-  $('laptop').textContent = S.laptopOn ? 'The laptop is on. Mails go out within a minute.'
+  const live = laptop && laptop.test_mode === false;
+  $('laptop').textContent = S.laptopOn ? `The laptop is on. Mails go ${live ? 'to the employees' : 'out'} within a minute.`
     : seen ? `The laptop is off (last seen ${when(seen)}). Mails wait and go out when it is on again.` : 'The laptop has not connected yet, so mails will wait.';
   $('test-mode').hidden = !(laptop && laptop.test_mode);
   S.auto = laptop ? laptop.auto_at : '';
