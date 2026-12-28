@@ -67,6 +67,7 @@
           <div class="field"><label for="w-message">Message</label><textarea id="w-message" maxlength="10000"></textarea>
             <small>"Dear [name]", the picture and the HR sign-off are added for you.</small> <small id="w-marks"></small>
             <button type="button" class="small under" id="w-clear">Clear and write my own</button></div>
+          <div class="field" id="w-cc"></div>
           <div class="field" id="w-at-box"><label for="w-at">Day and time it goes out</label><input type="datetime-local" id="w-at">
             <small id="w-at-note" role="status"></small></div>
           <div class="bar"><button type="button" id="w-send">Send now</button><button type="button" id="w-save"></button><button type="button" id="w-skip"></button></div>
@@ -92,6 +93,7 @@
           <small id="ready-note" role="status"></small></div>
         <div class="field"><label for="to">Send to</label><select id="to"></select>
           <div class="people" id="people" hidden></div></div>
+        <div class="field" id="cc"></div>
         <div class="field"><label for="subject">Subject</label><input type="text" id="subject" maxlength="200" required></div>
         <div class="field"><label for="message">Message</label><textarea id="message" maxlength="10000" required></textarea>
           <small>"Dear [name]" and the HR sign-off are added for you.</small> <small id="marks"></small>
@@ -114,6 +116,7 @@
 <div id="toast" role="status" hidden></div>
 <script src="config.js"></script>
 <script src="texts.js"></script>
+<script src="cc.js"></script>
 <script src="app.js"></script>
 <script src="people.js"></script>
 <script src="templates.js"></script>

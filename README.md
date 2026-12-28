@@ -22,6 +22,7 @@ The laptop only makes outgoing connections, so nothing on it is open to the inte
 - **People**: upload an Excel file and the laptop cleans and checks it before anything is saved: columns in any order, misspelled titles, mixed date formats, duplicates and mistyped emails. Add, edit, remove and undo
 - **Templates**: change the texts of the mails that go out by themselves
 - Send your own message, a birthday wish, a work anniversary wish or a festival greeting
+- Put everyone, a department or chosen people in CC
 - Ready-made texts for birthdays, anniversaries and 21 festivals: use one as it is, edit it, or clear it and write your own
 - Send to everyone, one department, or chosen people
 - Send now or schedule; edit or cancel a scheduled mail, and "Send again" if something went wrong

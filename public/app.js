@@ -120,6 +120,7 @@ $('password-form').onsubmit = e => { e.preventDefault(); run($('save-password'),
 }); };
 
 /* ---------- the page itself ---------- */
+const mailCC = ccPicker($('cc'), 'cc-who'), wishCC = ccPicker($('w-cc'), 'w-cc-who');
 async function enter() {
   const role = await data('rpc/my_role', 'POST', {});
   if (role !== 'sender') throw loggedOut(role === 'laptop' ? 'This login is only for the laptop.' : 'This login has no access yet. Ask the person who runs HR Wishes.');
@@ -159,6 +160,7 @@ async function loadPeople() {
     l.append(c, p.name + (p.department ? ` (${p.department})` : '') + (names[p.name] > 1 ? `, ID ${p.employee_id}` : '')); return l;
   }));
   $('people').hidden = true;
+  mailCC.fill(S.people); wishCC.fill(S.people);
 }
 
 const KINDS = {  // [name in the list of mails, explanation]
@@ -224,7 +226,7 @@ function drawForm() {
 }
 $('to').onchange = drawForm;
 $('form').oninput = () => { S.typed = true; drawForm(); };
-$('form').onreset = () => { S.editing = null; S.typed = false; setTimeout(listTexts); };  // the fields change just after this event
+$('form').onreset = () => { S.editing = null; S.typed = false; mailCC.set([]); setTimeout(listTexts); };  // the fields change just after this event
 const group = to => S.people.filter(p => to === 'all' || p.department === to.slice(5)).map(p => p.employee_id);
 function chosen() {
   const to = $('to').value;
@@ -242,6 +244,7 @@ async function edit(m) {
   const matches = to => { const all = group(to); return all.length === ids.size && all.every(id => ids.has(id)); };
   $('to').value = [...$('to').options].map(o => o.value).find(v => v && v !== 'pick' && matches(v)) || 'pick';
   for (const c of document.querySelectorAll('#people input')) c.checked = ids.has(c.value);
+  mailCC.set(m.cc);
   $('kind').value = m.kind; $('subject').value = m.subject; $('message').value = m.message;
   const at = new Date(m.send_at);
   $('at').value = at > new Date() ? fieldTime(at) : '';
@@ -253,21 +256,22 @@ $('stop-editing').onclick = () => { if (!S.typed || confirm('Stop without saving
 
 const submit = (button, later) => run(button, async () => {
   if (!$('form').reportValidity()) return;
-  const recipients = chosen(), kind = $('kind').value, mail = { recipients, kind, subject: $('subject').value.trim(), message: $('message').value.trim() };
+  const recipients = chosen(), kind = $('kind').value, mail = { recipients, kind, cc: mailCC.get(), subject: $('subject').value.trim(), message: $('message').value.trim() };
   if (!recipients.length) throw new Error('Choose who to send it to.');
+  mailCC.check(recipients);
   if (!(mail.subject && mail.message)) throw new Error('Please fill in both the subject and the message.');
   if (later) {
     if (!$('at').value) throw new Error('Choose a date and time.');
     if (new Date($('at').value) <= new Date()) throw new Error('Choose a time in the future.');
     mail.send_at = new Date($('at').value).toISOString();
   }
-  const old = S.editing;
-  if (!confirm(old && later ? `Save your changes? This mail goes to ${people(recipients.length)} on ${when(mail.send_at)}.`
-    : `${later ? 'Schedule' : 'Send'} this mail for ${people(recipients.length)}?`)) return;
+  const old = S.editing, who = people(recipients.length) + ccQuestion(mail.cc, S.people, recipients);
+  if (!confirm(old && later ? `Save your changes? This mail goes out on ${when(mail.send_at)} to ${who}.`
+    : `${later ? 'Schedule' : 'Send'} this mail for ${who}?`)) return;
   if (old) {
     try {
       await data('rpc/edit_mail', 'POST', { mail_id: old.id, last_edit: old.edited_at, new_kind: kind, new_recipients: recipients,
-        new_subject: mail.subject, new_message: mail.message, new_send_at: mail.send_at || null });
+        new_subject: mail.subject, new_message: mail.message, new_send_at: mail.send_at || null, new_cc: mail.cc });
     } catch (e) { loadMails().catch(() => {}); throw e; }  // the text stays in the form
   } else await data('mails', 'POST', mail);
   $('form').reset();
@@ -315,7 +319,7 @@ async function loadMails() {
     if (m.status === 'waiting' && !m.taken_by) { const b = el('button', 'Edit'); b.type = 'button'; b.onclick = () => run(b, () => edit(m)); bar.append(b); }
     if (m.status === 'failed' || m.status === 'missed') button('Send again', 'send_again', `Send "${title}" to everyone who has not had it yet?`);
     if (['waiting', 'failed', 'missed'].includes(m.status)) button('Cancel', 'cancel_mail');
-    box.append(el('strong', title), el('small', (m.subject && kind ? kind + ' to ' : 'To ') + first + (m.recipients.length > 3 ? ` and ${m.recipients.length - 3} more` : '')),
+    box.append(el('strong', title), el('small', (m.subject && kind ? kind + ' to ' : 'To ') + first + (m.recipients.length > 3 ? ` and ${m.recipients.length - 3} more` : '') + (m.cc.length ? '. CC: ' + ccText(m.cc, S.people) : '')),
       el('div', statusText(m), 'status ' + m.status), el('small', `${when(m.created_at)} by ${m.created_by_email}`
         + (m.edited_at ? `, changed ${when(m.edited_at)} by ${m.edited_by_email}` : '')));
     if (bar.children.length) box.append(bar);
@@ -359,7 +363,7 @@ const canSend = w => ['ready', 'cancelled', 'failed'].includes(w.status);
 // A wish as it will be once the laptop has done what someone asked for
 function expected(w) {
   if (!w.request) return w;
-  const { action, ...asked } = w.request;  // asked: subject, message and send_at, if there are any
+  const { action, ...asked } = w.request;  // asked: subject, message, cc and send_at, if there are any
   return { ...w, note: '', ...asked, pending: true, status: { schedule: 'scheduled', send: 'scheduled', skip: 'skipped', cancel: 'cancelled', unskip: 'ready' }[action] };
 }
 function wishStatus(w) {
@@ -391,12 +395,13 @@ function openWish(w) {
   W.current = w; W.typed = false;
   if (!w) return;
   for (const f of ['subject', 'message']) if ($('w-' + f).value !== w[f]) $('w-' + f).value = w[f];
+  wishCC.set(w.cc || [], !other);
   if (w.status === 'scheduled') $('w-at').value = fieldTime(new Date(w.send_at));
   else if (other || !$('w-at').value) $('w-at').value = w.day > localDate() ? `${w.day}T${S.auto || '09:00'}` : fieldTime(new Date(Date.now() + 3600000)).slice(0, 14) + '00';
 }
 function closeWish() {
   clearTimeout(W.timer); W.rows = []; W.current = null; W.typed = false; W.isToday = true;
-  $('wish').hidden = true; $('wish').reset(); $('w-title').textContent = $('w-status').textContent = '';
+  $('wish').hidden = true; $('wish').reset(); wishCC.set([]); $('w-title').textContent = $('w-status').textContent = '';
 }
 const mayLeave = () => !W.typed || confirm('Leave this wish without saving your changes?');
 $('wish').oninput = () => { W.typed = true; noteDay(); };
@@ -422,9 +427,10 @@ function drawDay() {
   const open = canSend(w), scheduled = w.status === 'scheduled', change = open || scheduled;
   $('w-title').textContent = `${label(w.occasion.replace('festival: ', ''))}: ${w.name}`;
   $('w-status').className = 'status ' + w.status;
-  $('w-status').textContent = [wishStatus(w), w.note, w.changed_by && 'Last changed on the website by ' + w.changed_by].filter(Boolean).join('. ');
+  $('w-status').textContent = [wishStatus(w), !change && w.cc.length && 'CC: ' + ccText(w.cc, S.people), w.note, w.changed_by && 'Last changed on the website by ' + w.changed_by].filter(Boolean).join('. ');
   $('w-subject').readOnly = $('w-message').readOnly = !change;
   $('w-marks').textContent = (w.subject + w.message).includes('[years]') ? 'The laptop fills in [years].' : (w.subject + w.message).includes('[name]') ? 'The laptop fills in [name].' : '';
+  $('w-cc').hidden = !change || w.key.endsWith('|*');  // a festival mail goes to everyone already
   $('w-send').hidden = $('w-clear').hidden = !change; $('w-save').hidden = $('w-at-box').hidden = !change;
   $('w-save').textContent = scheduled ? 'Save changes' : 'Schedule';
   $('w-send').className = later || scheduled ? '' : 'main'; $('w-save').className = later || scheduled ? 'main' : '';
@@ -453,21 +459,22 @@ function wishTime() {
 async function askLaptop(wishes, action, at, done) {
   try {
     for (const w of wishes) {
-      const [subject, message] = w.key === W.current.key ? [$('w-subject').value.trim(), $('w-message').value.trim()] : [w.subject, w.message];
+      const [subject, message, cc] = w.key === W.current.key ? [$('w-subject').value.trim(), $('w-message').value.trim(), wishCC.get()] : [w.subject, w.message, w.cc];
       if (['schedule', 'send'].includes(action) && !(subject && message)) throw new Error('Please fill in both the subject and the message.');
-      await data('rpc/request_wish', 'POST', { wish_key: w.key, last_request: w.request_id, action, new_subject: subject, new_message: message, new_send_at: at || null });
+      await data('rpc/request_wish', 'POST', { wish_key: w.key, last_request: w.request_id, action, new_subject: subject, new_message: message, new_send_at: at || null, new_cc: cc });
     }
     W.typed = false;
     toast(S.laptopOn ? done : 'Saved. The laptop does it when it is on again.');
   } finally { await loadDay().catch(() => {}); }  // what was typed stays in the form if it did not work
 }
 $('w-save').onclick = e => run(e.target, async () => {
-  const w = W.current, at = wishTime();
+  const w = W.current, at = wishTime(); wishCC.check([w.key]);
   await askLaptop([w], 'schedule', at, (w.status === 'scheduled' ? 'Saved. Scheduled for ' : 'Scheduled for ') + when(at));
 });
 $('w-send').onclick = e => run(e.target, async () => {
-  const w = W.current;
-  if (!confirm(w.day > localDate() ? `This wish is for ${dayName(w.day, { day: 'numeric', month: 'long' })}. Send it today anyway?` : `Send this wish now? ${w.name}`)) return;
+  const w = W.current; wishCC.check([w.key]);
+  const who = w.name + ccQuestion(wishCC.get(), S.people, [w.key.split('|').pop()]);
+  if (!confirm(w.day > localDate() ? `This wish is for ${dayName(w.day, { day: 'numeric', month: 'long' })}. Send it today anyway? ${who}` : `Send this wish now? ${who}`)) return;
   await askLaptop([w], 'send', null, 'On its way');
 });
 $('w-skip').onclick = e => run(e.target, async () => {
@@ -478,6 +485,7 @@ $('w-skip').onclick = e => run(e.target, async () => {
 $('send-all').onclick = e => run(e.target, async () => {
   const ready = W.rows.filter(w => w.status === 'ready'), later = $('day').value > localDate();
   const at = !later ? null : W.current.status === 'ready' ? wishTime() : new Date(`${W.day}T${S.auto || '09:00'}`);  // not the day another wish was moved to
+  if (W.current.status === 'ready') wishCC.check([W.current.key]);
   if (!confirm(later ? `Schedule ${ready.length} wishes for ${when(at)}?` : `Send ${ready.length} wishes now?`)) return;
   await askLaptop(ready, later ? 'schedule' : 'send', at, later ? 'Scheduled for ' + when(at) : 'On their way');
 });

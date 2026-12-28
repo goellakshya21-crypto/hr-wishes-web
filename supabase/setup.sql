@@ -35,14 +35,17 @@ create table if not exists public.mails (
 alter table public.mails
   add column if not exists kind text not null default 'message',
   add column if not exists edited_at timestamptz,
-  add column if not exists edited_by_email text not null default '';
+  add column if not exists edited_by_email text not null default '',
+  add column if not exists cc text[] not null default '{}';  -- who gets a copy: 'all', 'dept:Sales' or 'id:E001'
 -- A birthday or anniversary wish may be left empty; the laptop then uses the standard text.
 alter table public.mails
-  drop constraint if exists mails_kind_check, drop constraint if exists mails_subject_check, drop constraint if exists mails_message_check;
+  drop constraint if exists mails_kind_check, drop constraint if exists mails_subject_check, drop constraint if exists mails_message_check,
+  drop constraint if exists mails_cc_check;
 alter table public.mails
   add constraint mails_kind_check check (kind in ('message', 'birthday', 'anniversary', 'wedding', 'festival')),
   add constraint mails_subject_check check (length(btrim(subject)) between (kind in ('message', 'festival'))::int and 200),
-  add constraint mails_message_check check (length(btrim(message)) between (kind in ('message', 'festival'))::int and 10000);
+  add constraint mails_message_check check (length(btrim(message)) between (kind in ('message', 'festival'))::int and 10000),
+  add constraint mails_cc_check check (cardinality(cc) <= 500);
 create index if not exists mails_open on public.mails (send_at) where status in ('waiting', 'sending');
 
 -- Today and Upcoming, filled by the laptop. A festival is one line for everyone. The laptop takes out birth years, email
@@ -62,6 +65,7 @@ create table if not exists public.wishes (
   request_id uuid,  -- stays, so nobody overwrites a change they have not seen
   changed_by text not null default ''
 );
+alter table public.wishes add column if not exists cc text[] not null default '{}';
 create index if not exists wishes_day on public.wishes (day);
 
 -- What someone asks for on the People and Templates pages, and the laptop's answer. The employee list itself stays on the
@@ -112,15 +116,16 @@ drop trigger if exists new_mail on public.mails;
 create trigger new_mail before insert on public.mails for each row execute function public.new_mail();
 
 -- last_edit: edited_at as the page last saw it, so nobody overwrites a change they have not seen.
+drop function if exists public.edit_mail(uuid, timestamptz, text, text[], text, text, timestamptz);  -- the older one, without CC
 create or replace function public.edit_mail(mail_id uuid, last_edit timestamptz, new_kind text, new_recipients text[],
-  new_subject text, new_message text, new_send_at timestamptz) returns void
+  new_subject text, new_message text, new_send_at timestamptz, new_cc text[] default null) returns void
 language plpgsql security definer set search_path = '' as $$
 begin
   if public.my_role() is distinct from 'sender' then
     raise exception 'You do not have access.';
   end if;
   update public.mails set kind = new_kind, recipients = new_recipients, total = cardinality(new_recipients),
-      subject = new_subject, message = new_message, send_at = greatest(new_send_at, now()),
+      subject = new_subject, message = new_message, send_at = greatest(new_send_at, now()), cc = coalesce(new_cc, cc),
       edited_at = clock_timestamp(), edited_by_email = coalesce(auth.jwt() ->> 'email', '')
     where id = mail_id and status = 'waiting' and taken_by = '' and edited_at is not distinct from last_edit;
   if found then
@@ -157,8 +162,9 @@ begin
   end if;
 end $$;
 
+drop function if exists public.request_wish(text, uuid, text, text, text, timestamptz);  -- the older one, without CC
 create or replace function public.request_wish(wish_key text, last_request uuid, action text, new_subject text,
-  new_message text, new_send_at timestamptz) returns void
+  new_message text, new_send_at timestamptz, new_cc text[] default null) returns void
 language plpgsql security definer set search_path = '' as $$
 declare
   has_text boolean := action in ('schedule', 'send');
@@ -175,9 +181,12 @@ begin
   if action = 'schedule' and new_send_at is null then
     raise exception 'Choose a time.';
   end if;
+  if cardinality(new_cc) > 500 then
+    raise exception 'Too many people in CC.';
+  end if;
   update public.wishes set request_id = gen_random_uuid(), changed_by = coalesce(auth.jwt() ->> 'email', ''),
       request = case when has_text then jsonb_build_object('action', action, 'subject', new_subject, 'message', new_message,
-        'send_at', case when action = 'send' then now() else greatest(new_send_at, now()) end)
+        'cc', coalesce(new_cc, cc), 'send_at', case when action = 'send' then now() else greatest(new_send_at, now()) end)
         else jsonb_build_object('action', action) end
     where key = wish_key and status <> 'sent' and request_id is not distinct from last_request;
   if found then
@@ -236,19 +245,19 @@ revoke all on public.members, public.people, public.mails, public.wishes, public
 grant select, insert, update, delete on public.people to authenticated;
 grant select, insert, update, delete on public.wishes to authenticated;
 grant select on public.mails to authenticated;
-grant insert (kind, recipients, subject, message, send_at) on public.mails to authenticated;
+grant insert (kind, recipients, cc, subject, message, send_at) on public.mails to authenticated;
 grant update (status, sent, total, note, taken_by) on public.mails to authenticated;
 grant select on public.laptop to authenticated;
 grant select, delete on public.laptop_requests to authenticated;
 grant insert (id, action, body) on public.laptop_requests to authenticated;
 
 revoke all on function public.my_role(), public.new_mail(), public.cancel_mail(uuid), public.send_again(uuid),
-  public.laptop_seen(boolean, text), public.edit_mail(uuid, timestamptz, text, text[], text, text, timestamptz),
-  public.request_wish(text, uuid, text, text, text, timestamptz), public.next_request(), public.answer_request(uuid, jsonb)
+  public.laptop_seen(boolean, text), public.edit_mail(uuid, timestamptz, text, text[], text, text, timestamptz, text[]),
+  public.request_wish(text, uuid, text, text, text, timestamptz, text[]), public.next_request(), public.answer_request(uuid, jsonb)
   from public, anon, authenticated;
 grant execute on function public.my_role(), public.cancel_mail(uuid), public.send_again(uuid),
-  public.laptop_seen(boolean, text), public.edit_mail(uuid, timestamptz, text, text[], text, text, timestamptz),
-  public.request_wish(text, uuid, text, text, text, timestamptz), public.next_request(), public.answer_request(uuid, jsonb)
+  public.laptop_seen(boolean, text), public.edit_mail(uuid, timestamptz, text, text[], text, text, timestamptz, text[]),
+  public.request_wish(text, uuid, text, text, text, timestamptz, text[]), public.next_request(), public.answer_request(uuid, jsonb)
   to authenticated;
 
 alter table public.members enable row level security;
