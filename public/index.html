@@ -66,7 +66,8 @@
           <div class="field"><label for="w-message">Message</label><textarea id="w-message" maxlength="10000"></textarea>
             <small>"Dear [name]", the picture and the HR sign-off are added for you.</small> <small id="w-marks"></small>
             <button type="button" class="small under" id="w-clear">Clear and write my own</button></div>
-          <div class="field" id="w-time-box"><label for="w-time">Time on that day</label><input type="time" id="w-time"></div>
+          <div class="field" id="w-at-box"><label for="w-at">Day and time it goes out</label><input type="datetime-local" id="w-at">
+            <small id="w-at-note" role="status"></small></div>
           <div class="bar"><button type="button" id="w-send">Send now</button><button type="button" id="w-save"></button><button type="button" id="w-skip"></button></div>
         </form>
       </div>

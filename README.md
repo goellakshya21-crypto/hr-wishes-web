@@ -18,7 +18,7 @@ The laptop only makes outgoing connections, so nothing on it is open to the inte
 ## Features
 
 - Log in, change password, and optionally stay logged in
-- **Today** and **Upcoming**: everyone who has a birthday, work anniversary or festival in the next 90 days. Change the text, send now, schedule, skip or cancel
+- **Today** and **Upcoming**: everyone who has a birthday, work anniversary or festival in the next 90 days. Change the text, the day or the time, send now, schedule, skip or cancel
 - Send your own message, a birthday wish, a work anniversary wish or a festival greeting
 - Ready-made texts for birthdays, work anniversaries and 21 festivals: use one as it is, edit it, or clear it and write your own
 - Send to everyone, one department, or chosen people

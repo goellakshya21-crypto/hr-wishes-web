@@ -62,7 +62,7 @@ button:disabled { opacity:.5; cursor:default; }
 .status.failed { color:#a11; }
 #wish h2 { margin-bottom:4px; overflow-wrap:anywhere; }
 #w-status { margin:0 0 16px; }
-#w-time { width:auto; }
+#w-at { width:auto; max-width:100%; display:block; }
 input:read-only, textarea:read-only { background:var(--bg); }
 .scroll { overflow-x:auto; }
 table { width:100%; border-collapse:collapse; font-size:15px; }

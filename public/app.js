@@ -21,6 +21,7 @@ async function run(button, action) {
 const when = s => new Date(s).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit',
   ...(new Date(s).getFullYear() !== new Date().getFullYear() && { year: 'numeric' }) });
 const clock = time => new Date('2000-01-01T' + time).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+const fieldTime = at => new Date(at - at.getTimezoneOffset() * 60000).toISOString().slice(0, 16);  // YYYY-MM-DDTHH:MM, for a field
 const people = n => n + (n === 1 ? ' person' : ' people');
 function view(name) { for (const id of ['setup', 'login', 'app']) $(id).hidden = id !== name; }
 
@@ -204,7 +205,8 @@ async function noteFestival() {
   if (!name) return;
   const [wish] = (await data(`wishes?select=*&occasion=eq.${encodeURIComponent('festival: ' + name)}&day=gte.${localDate()}&order=day&limit=1`)).map(expected);
   if (!wish || !(wish.status === 'scheduled' || (wish.status === 'ready' && S.auto)) || (readyTexts()[S.ready] || [])[0] !== name) return;
-  $('ready-note').textContent = `Everyone already gets a ${name} mail on ${dayName(wish.day, { day: 'numeric', month: 'long' })} by itself. To change that one, open it on Upcoming. A mail from here is an extra one.`;
+  const goesOut = wish.status === 'scheduled' ? fieldTime(new Date(wish.send_at)).slice(0, 10) : wish.day;
+  $('ready-note').textContent = `Everyone already gets a ${name} mail on ${dayName(goesOut, { day: 'numeric', month: 'long' })} by itself. To change that one, open it on Upcoming. A mail from here is an extra one.`;
 }
 function drawForm() {
   $('form-title').textContent = S.editing ? 'Edit mail' : 'New mail';
@@ -241,7 +243,7 @@ async function edit(m) {
   for (const c of document.querySelectorAll('#people input')) c.checked = ids.has(c.value);
   $('kind').value = m.kind; $('subject').value = m.subject; $('message').value = m.message;
   const at = new Date(m.send_at);
-  $('at').value = at > new Date() ? new Date(at - at.getTimezoneOffset() * 60000).toISOString().slice(0, 16) : '';
+  $('at').value = at > new Date() ? fieldTime(at) : '';
   if (!hasText() && m.kind !== 'festival') fillText('0');  // written before there were ready-made texts, for the standard one
   listTexts(); $('form').scrollIntoView(); $('subject').focus({ preventScroll: true });
   if (gone) toast(people(gone) + ' no longer in the employee list, so left out of this mail.');
@@ -321,7 +323,8 @@ async function loadMails() {
 }
 
 /* ---------- Today and Upcoming ---------- */
-const W = { rows: [], current: null, typed: false, isToday: true };  // current: the wish in the form, as it was when it was opened
+const MOVE = 30;  // how many days after its own day a wish can go out
+const W = { rows: [], current: null, typed: false, isToday: true, day: '' };  // current: the wish in the form, as it was when it was opened
 const localDate = (plus = 0) => { const d = new Date(); d.setDate(d.getDate() + plus); return d.toLocaleDateString('en-CA'); };  // YYYY-MM-DD
 const dayName = (day, style) => new Date(day + 'T00:00').toLocaleDateString([], style);
 const label = s => s[0].toUpperCase() + s.slice(1);
@@ -346,9 +349,10 @@ async function loadDay() {
   if (!$('day').value || (W.isToday && !W.typed)) $('day').value = localDate();
   const day = $('day').value;
   $('day').min = localDate(-3); $('day').max = localDate(89);
-  const rows = (await data(`wishes?select=*&day=eq.${day}&order=occasion,name,key`)).map(expected);
+  const from = new Date(day + 'T00:00'), to = new Date(day + 'T24:00');  // also those of another day that were moved to this one
+  const rows = (await data(`wishes?select=*&or=(day.eq.${day},and(status.eq.scheduled,send_at.gte.${from.toISOString()},send_at.lt.${to.toISOString()}))&order=occasion,name,key`)).map(expected);
   if (day !== $('day').value) return;  // another day was chosen in the meantime
-  W.rows = rows;
+  W.rows = rows; W.day = day;
   $('day-title').textContent = (day === localDate() ? 'Today, ' : '') + dayName(day, { weekday: 'long', day: 'numeric', month: 'long' });
   const same = W.current && rows.find(w => w.key === W.current.key);
   if (!(same && W.typed)) openWish(same || rows.find(canSend) || rows[0]);  // never while someone is typing
@@ -362,18 +366,18 @@ function openWish(w) {
   W.current = w; W.typed = false;
   if (!w) return;
   for (const f of ['subject', 'message']) if ($('w-' + f).value !== w[f]) $('w-' + f).value = w[f];
-  if (w.status === 'scheduled') $('w-time').value = new Date(w.send_at).toTimeString().slice(0, 5);
-  else if (other || !$('w-time').value) $('w-time').value = w.day > localDate() ? S.auto || '09:00' : new Date(Date.now() + 3600000).toTimeString().slice(0, 3) + '00';
+  if (w.status === 'scheduled') $('w-at').value = fieldTime(new Date(w.send_at));
+  else if (other || !$('w-at').value) $('w-at').value = w.day > localDate() ? `${w.day}T${S.auto || '09:00'}` : fieldTime(new Date(Date.now() + 3600000)).slice(0, 14) + '00';
 }
 function closeWish() {
   clearTimeout(W.timer); W.rows = []; W.current = null; W.typed = false; W.isToday = true;
   $('wish').hidden = true; $('wish').reset(); $('w-title').textContent = $('w-status').textContent = '';
 }
 const mayLeave = () => !W.typed || confirm('Leave this wish without saving your changes?');
-$('wish').oninput = () => W.typed = true;
+$('wish').oninput = () => { W.typed = true; noteDay(); };
 $('wish').onsubmit = e => e.preventDefault();
 $('day').onchange = () => {
-  if (!mayLeave()) { $('day').value = W.current.day; return; }
+  if (!mayLeave()) { $('day').value = W.day; return; }
   W.typed = false; W.isToday = $('day').value === localDate(); run(null, loadDay);
 };
 
@@ -382,7 +386,7 @@ function drawDay() {
   $('send-all').hidden = ready < 2; $('send-all').textContent = `${later ? 'Schedule' : 'Send'} all ${ready}`;
   $('day-list').replaceChildren(...W.rows.map(r => {
     const b = el('button', '', 'item'), who = el('span');
-    who.append(el('strong', r.name), el('small', label(r.occasion) + (r.department ? ', ' + r.department : '')));
+    who.append(el('strong', r.name), el('small', label(r.occasion) + (r.department ? ', ' + r.department : '') + (r.day === W.day ? '' : ', for ' + dayName(r.day, { day: 'numeric', month: 'long' }))));
     b.append(who, statusCell('span', r)); b.type = 'button'; b.setAttribute('aria-current', !!w && r.key === w.key);
     b.onclick = () => { if (mayLeave()) { openWish(r); drawDay(); if (matchMedia('(max-width:800px)').matches) $('wish').scrollIntoView(); } };
     return b;
@@ -396,11 +400,16 @@ function drawDay() {
   $('w-status').textContent = [wishStatus(w), w.note, w.changed_by && 'Last changed on the website by ' + w.changed_by].filter(Boolean).join('. ');
   $('w-subject').readOnly = $('w-message').readOnly = !change;
   $('w-marks').textContent = (w.subject + w.message).includes('[years]') ? 'The laptop fills in [years].' : (w.subject + w.message).includes('[name]') ? 'The laptop fills in [name].' : '';
-  $('w-send').hidden = $('w-clear').hidden = !change; $('w-save').hidden = $('w-time-box').hidden = !change || w.day < localDate();
+  $('w-send').hidden = $('w-clear').hidden = !change; $('w-save').hidden = $('w-at-box').hidden = !change;
   $('w-save').textContent = scheduled ? 'Save changes' : 'Schedule';
   $('w-send').className = later || scheduled ? '' : 'main'; $('w-save').className = later || scheduled ? 'main' : '';
   $('w-skip').hidden = w.status === 'sent' || w.status === 'cancelled';
   $('w-skip').textContent = { skipped: 'Undo skip', scheduled: 'Cancel schedule' }[w.status] || 'Skip';
+  noteDay();
+}
+function noteDay() {
+  const day = $('w-at').value.slice(0, 10), own = W.current.day;
+  $('w-at-note').textContent = !day || day === own ? '' : `The day itself is ${dayName(own, { day: 'numeric', month: 'long' })}.` + (day > own ? ' This is later, so "Belated" is added to the subject.' : '');
 }
 
 $('w-clear').onclick = () => {
@@ -408,10 +417,12 @@ $('w-clear').onclick = () => {
   $('w-subject').value = $('w-message').value = ''; W.typed = true; $('w-subject').focus();
 };
 
-function wishTime(day) {
-  const at = new Date(`${day}T${$('w-time').value}`);
-  if (isNaN(at)) throw new Error('Choose a time.');
+function wishTime() {
+  const at = new Date($('w-at').value), last = new Date(W.current.day + 'T24:00');
+  last.setDate(last.getDate() + MOVE);
+  if (isNaN(at)) throw new Error('Choose a day and time.');
   if (isPast(at)) throw new Error('Choose a time that is still to come.');
+  if (at >= last) throw new Error(`Choose a day that is at most ${MOVE} days after the day itself.`);
   return at.toISOString();
 }
 async function askLaptop(wishes, action, at, done) {
@@ -426,7 +437,7 @@ async function askLaptop(wishes, action, at, done) {
   } finally { await loadDay().catch(() => {}); }  // what was typed stays in the form if it did not work
 }
 $('w-save').onclick = e => run(e.target, async () => {
-  const w = W.current, at = wishTime(w.day);
+  const w = W.current, at = wishTime();
   await askLaptop([w], 'schedule', at, (w.status === 'scheduled' ? 'Saved. Scheduled for ' : 'Scheduled for ') + when(at));
 });
 $('w-send').onclick = e => run(e.target, async () => {
@@ -440,7 +451,8 @@ $('w-skip').onclick = e => run(e.target, async () => {
   await askLaptop([w], action, null, { skip: 'Skipped', unskip: 'No longer skipped', cancel: 'Cancelled. It will not go out.' }[action]);
 });
 $('send-all').onclick = e => run(e.target, async () => {
-  const ready = W.rows.filter(w => w.status === 'ready'), later = $('day').value > localDate(), at = later ? wishTime($('day').value) : null;
+  const ready = W.rows.filter(w => w.status === 'ready'), later = $('day').value > localDate();
+  const at = !later ? null : W.current.status === 'ready' ? wishTime() : new Date(`${W.day}T${S.auto || '09:00'}`);  // not the day another wish was moved to
   if (!confirm(later ? `Schedule ${ready.length} wishes for ${when(at)}?` : `Send ${ready.length} wishes now?`)) return;
   await askLaptop(ready, later ? 'schedule' : 'send', at, later ? 'Scheduled for ' + when(at) : 'On their way');
 });
@@ -448,13 +460,13 @@ $('send-all').onclick = e => run(e.target, async () => {
 async function loadUpcoming() {
   const rows = [];
   for (let page; !page || page.length;) {
-    page = await data(`wishes?select=key,day,occasion,name,department,status,send_at,note,request&day=gte.${localDate()}&order=day,occasion,name,key&limit=1000&offset=${rows.length}`);
+    page = await data(`wishes?select=key,day,occasion,name,department,status,send_at,note,request&or=(day.gte.${localDate()},status.eq.scheduled)&order=day,occasion,name,key&limit=1000&offset=${rows.length}`);
     rows.push(...page);
   }
   $('upcoming-rows').replaceChildren(...rows.map(expected).map(w => {
     const tr = el('tr'), last = el('td'), open = el('button', 'Open'); open.type = 'button'; last.append(open);
     open.setAttribute('aria-label', `Open ${label(w.occasion)}, ${w.name}`);
-    open.onclick = () => { if (!mayLeave()) return; W.isToday = w.day === localDate(); W.typed = false; W.current = w; $('day').value = w.day; $('w-time').value = ''; run(null, () => show('today')); };
+    open.onclick = () => { if (!mayLeave()) return; W.isToday = w.day === localDate(); W.typed = false; W.current = w; $('day').value = w.day; $('w-at').value = ''; run(null, () => show('today')); };
     tr.append(el('td', dayName(w.day, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })), el('td', label(w.occasion)), el('td', w.name), el('td', w.department || (w.key.endsWith('|*') ? 'All' : '')), statusCell('td', w), last);
     return tr;
   }));
