@@ -15,7 +15,7 @@ small, .small { font-size:14px; }
 
 .notice { background:#fff3cd; color:#5c4400; padding:8px 24px; font-size:14px; }
 header { background:#fff; border-bottom:1px solid var(--line); padding:12px 24px; display:flex; flex-wrap:wrap; align-items:center; gap:8px 24px; }
-nav { display:flex; gap:4px; }
+nav { display:flex; flex-wrap:wrap; gap:4px; }
 nav button { border-color:transparent; padding:6px 12px; color:var(--soft); }
 nav button[aria-current=page] { background:var(--bg); color:var(--ink); font-weight:600; }
 .account { margin-left:auto; display:flex; flex-wrap:wrap; align-items:center; gap:8px; font-size:14px; }
@@ -65,6 +65,23 @@ button:disabled { opacity:.5; cursor:default; }
 #w-at { width:auto; max-width:100%; display:block; }
 input:read-only, textarea:read-only { background:var(--bg); }
 .scroll { overflow-x:auto; }
+.working { color:var(--soft); margin:0 0 18px; }
+h3 { font-size:16px; margin:28px 0 8px; }
+.top { margin-top:0; }
+.gap { margin-bottom:20px; }
+.grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:0 16px; }
+.grid .check { align-self:center; }
+.buttons, .date { white-space:nowrap; }
+.text input, .text textarea, .flag input, .flag select { font-weight:400; }
+.problems { background:#fff; border-left:4px solid #d99a00; padding:10px 16px; margin-bottom:18px; }
+.flag { border:1px solid var(--line); border-left:4px solid #d99a00; border-radius:6px; padding:12px 16px; margin-bottom:12px; }
+.flag.problem { border-left-color:#a11; }
+.flag ul { margin:4px 0 10px; padding-left:20px; }
+.flag .grid { gap:10px 16px; }
+.text { border:1px solid var(--line); border-radius:6px; padding:12px 16px; margin:0 0 16px; }
+summary { cursor:pointer; font-weight:600; font-size:14px; }
+#i-order-box { max-width:340px; }
+#i-text { min-height:150px; margin-top:8px; font-family:Consolas, monospace; font-size:13px; white-space:pre; }
 table { width:100%; border-collapse:collapse; font-size:15px; }
 th, td { text-align:left; padding:9px 14px; border-bottom:1px solid var(--line); }
 tr:last-child td { border-bottom:0; }

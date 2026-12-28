@@ -33,12 +33,13 @@
   <div class="notice" id="test-mode" hidden>Test mode: every mail goes to the test address, not to employees.</div>
   <header>
     <h1>HR Wishes</h1>
-    <nav aria-label="Pages"><button type="button" id="tab-today">Today</button><button type="button" id="tab-upcoming">Upcoming</button><button type="button" id="tab-mail">New mail</button></nav>
+    <nav aria-label="Pages"><button type="button" id="tab-today">Today</button><button type="button" id="tab-upcoming">Upcoming</button><button type="button" id="tab-mail">New mail</button><button type="button" id="tab-staff">People</button><button type="button" id="tab-templates">Templates</button></nav>
     <div class="account"><span class="soft" id="who"></span>
       <button id="show-password">Change password</button><button id="log-out">Log out</button></div>
   </header>
   <main>
     <p class="laptop" id="laptop" role="status"></p>
+    <p class="working" id="working" role="status" hidden>Asking the laptop…</p>
 
     <form class="panel" id="password-form" hidden>
       <h2>Change password</h2>
@@ -85,6 +86,7 @@
             <option value="message">Your own message</option>
             <option value="birthday">Birthday wish</option>
             <option value="anniversary">Work anniversary wish</option>
+            <option value="wedding">Wedding anniversary wish</option>
             <option value="festival">Festival greeting</option></select>
           <small id="kind-help"></small></div>
         <div class="field" id="ready-box" hidden><label for="ready" id="ready-label"></label><select id="ready"></select>
@@ -104,6 +106,9 @@
         <div class="panel list" id="mails"></div>
       </section>
     </div>
+
+    <section id="staff" hidden></section>
+    <section id="templates" hidden></section>
   </main>
 </div>
 
@@ -111,5 +116,8 @@
 <script src="config.js"></script>
 <script src="texts.js"></script>
 <script src="app.js"></script>
+<script src="people.js"></script>
+<script src="templates.js"></script>
+<script src="start.js"></script>
 </body>
 </html>

@@ -66,7 +66,7 @@ async function token() {
   return S.login.access;
 }
 function loggedOut(text = 'Please log in again.') {
-  forgetLogin(); S.login = null; showLogin(text);
+  forgetLogin(); S.login = null; clearStaff(); showLogin(text);
   return Object.assign(new Error(text), { loggedOut: true });
 }
 async function data(path, method = 'GET', body) {
@@ -100,7 +100,7 @@ $('login-form').onsubmit = async e => {
 };
 $('log-out').onclick = () => run($('log-out'), async () => {
   const access = S.login && S.login.access;
-  loggedOut('');
+  loggedOut(''); T.typed = false;
   $('form').reset(); closeWish(); $('day').value = '';
   for (const id of ['mails', 'people', 'day-list', 'upcoming-rows']) $(id).replaceChildren();
   if (access) await ask('/auth/v1/logout?scope=local', 'POST', {}, access).catch(() => {});
@@ -129,17 +129,18 @@ async function enter() {
   await show('today');
 }
 
-const PAGES = { today: loadDay, upcoming: loadUpcoming, mail: loadMails };
+const PAGES = { today: loadDay, upcoming: loadUpcoming, mail: loadMails, staff: () => loadStaff(), templates: () => loadTexts() };
 async function show(page) {
   S.page = page;
   for (const p in PAGES) { $(p).hidden = p !== page; $('tab-' + p).setAttribute('aria-current', p === page ? 'page' : 'false'); }
+  if (page === 'mail' && !S.typed) await loadPeople();  // the list may have been changed on People
   await refresh();
 }
 for (const p in PAGES) $('tab-' + p).onclick = () => run(null, () => show(p));
-async function refresh() {
+async function refresh(byItself) {
   const [laptop] = await data('laptop?select=last_seen,test_mode,auto_at');
   drawLaptop(laptop);
-  await PAGES[S.page]();
+  if (!(byItself && ['staff', 'templates'].includes(S.page))) await PAGES[S.page]();  // those two ask the laptop, so only when someone opens them
 }
 
 async function loadPeople() {
@@ -164,6 +165,7 @@ const KINDS = {  // [name in the list of mails, explanation]
   message: ['', ''],
   birthday: ['Birthday wish', 'Comes with a birthday picture.'],
   anniversary: ['Work anniversary wish', 'Comes with an anniversary picture.'],
+  wedding: ['Wedding anniversary wish', 'Comes with a wedding anniversary picture.'],
   festival: ['Festival greeting', 'Comes with a festive picture.'],
 };
 
@@ -322,12 +324,35 @@ async function loadMails() {
   if (!mails.length) $('mails').append(el('p', 'Nothing yet.', 'soft'));
 }
 
+/* ---------- People and Templates: the laptop keeps these, so each action is passed on to it ---------- */
+window.MAX_FILE_MB = 4;
+async function api(path, body = {}) {
+  if (!S.laptopOn) throw new Error('The laptop is off. This page works when it is on again.');
+  const id = crypto.randomUUID(), row = 'laptop_requests?id=eq.' + id;
+  $('working').hidden = false;
+  try {
+    await data('laptop_requests', 'POST', { id, action: path.replace('/api/', ''), body });
+    for (const end = Date.now() + 90000; Date.now() < end;) {
+      await new Promise(done => setTimeout(done, 1000));
+      let found = [];
+      try { found = await data(row + '&select=answer'); } catch (e) { if (e.loggedOut) throw e; }  // a short break in the connection
+      if (!found.length || !found[0].answer) continue;
+      data(row, 'DELETE').catch(() => {});
+      if (found[0].answer.error) throw new Error(found[0].answer.error);
+      return found[0].answer.data;
+    }
+    await data(row + '&taken=is.false', 'DELETE');
+    throw new Error((await data(row + '&select=taken')).length ? 'The laptop did not answer in time, so it is not certain that this was saved. Open the page again to check.'
+      : 'The laptop did not answer, so nothing was changed. Try again in a minute.');
+  } finally { $('working').hidden = true; }
+}
+
 /* ---------- Today and Upcoming ---------- */
 const MOVE = 30;  // how many days after its own day a wish can go out
 const W = { rows: [], current: null, typed: false, isToday: true, day: '' };  // current: the wish in the form, as it was when it was opened
 const localDate = (plus = 0) => { const d = new Date(); d.setDate(d.getDate() + plus); return d.toLocaleDateString('en-CA'); };  // YYYY-MM-DD
 const dayName = (day, style) => new Date(day + 'T00:00').toLocaleDateString([], style);
-const label = s => s[0].toUpperCase() + s.slice(1);
+const label = s => ({ anniversary: 'Work anniversary', wedding: 'Wedding anniversary' })[s] || s[0].toUpperCase() + s.slice(1);
 const isPast = at => new Date(at) <= new Date();
 const canSend = w => ['ready', 'cancelled', 'failed'].includes(w.status);
 
@@ -472,13 +497,4 @@ async function loadUpcoming() {
   }));
   if (!rows.length) { const tr = el('tr'), td = el('td', 'Nothing coming up.', 'soft'); td.colSpan = 6; tr.append(td); $('upcoming-rows').append(tr); }
 }
-setInterval(() => { if (!$('app').hidden && !document.hidden) refresh().catch(() => {}); }, 15000);
-
-/* ---------- start ---------- */
-(async () => {
-  if (!url || !key) return view('setup');
-  S.login = readLogin();
-  if (!S.login) return showLogin();
-  $('email').value = S.login.email;
-  try { await enter(); } catch (e) { if (!e.loggedOut) showLogin(e.message); }
-})();
+setInterval(() => { if (!$('app').hidden && !document.hidden) refresh(true).catch(() => {}); }, 15000);

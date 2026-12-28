@@ -11,6 +11,11 @@ window.READY_TEXTS = {
     ["Part of the team", "Happy Work Anniversary, [name]!", "Today marks [years] of you being part of our team. Thank you for your commitment, and here's to many more milestones together."],
     ["Formal", "Congratulations on [years], [name]", "On behalf of the whole team, congratulations on completing [years] with the company. We value your work and look forward to the years ahead."]
   ],
+  "wedding": [
+    ["Warm", "Happy Wedding Anniversary, [name]!", "Congratulations on [years] of marriage! Wishing you both many more years of love, laughter and happiness together."],
+    ["Short", "Happy Wedding Anniversary, [name]!", "Happy wedding anniversary! Here's to the two of you and everything you have built together."],
+    ["Formal", "Warm wishes on your wedding anniversary, [name]", "On behalf of the whole team, we wish you and your partner a very happy wedding anniversary and many happy years ahead."]
+  ],
   "festival": [
     ["New Year", "Happy New Year, [name]!", "Thank you for all your hard work this past year. May the new year bring you health, happiness and success."],
     ["Lohri", "Happy Lohri, [name]!", "Wishing you and your family a joyful Lohri. May the warmth of the bonfire bring you happiness, good health and plenty."],
