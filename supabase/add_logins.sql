@@ -17,7 +17,7 @@ select id, 'server' from auth.users
 where lower(email) = 'your.name+server@your-company.com'
 on conflict (user_id) do update set role = excluded.role;
 
--- Who may open Settings: connect the mailbox, change the festivals and switch test mode off.
+-- Who may open Settings: change the automatic wishes and the festivals, and switch test mode off.
 update public.members set owner = true
 where role = 'sender' and user_id in (select id from auth.users where lower(email) in ('first.person@your-company.com'));
 

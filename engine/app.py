@@ -120,6 +120,23 @@ def is_live():
         raise UserError("It is not clear whether mails go to the test address or to the employees, so nothing is sent.") from None
 
 
+def main_mailbox():
+    """Whose mailbox the automatic wishes go out from: the first one that was connected, until someone chooses another on Settings."""
+    auto = auto_settings()
+    if not auto.get("from"):
+        first = next((who for who in microsoft.PEOPLE if microsoft.connected(who)), "")
+        if first:
+            save_state("auto", auto | {"from": first})
+        return first
+    return auto["from"]
+
+
+def sender(saved):
+    """Whose mailbox this goes out from: of the person who sent or scheduled it. Automatic wishes, and mails of someone whose login
+    is gone, use the main one."""
+    return saved["from"] if saved.get("from") in microsoft.PEOPLE else main_mailbox()
+
+
 def sent_now():
     return {"status": "sent", "at": now(), "live": is_live()}
 
@@ -165,9 +182,9 @@ def get_live(_query):
     blocked = ""
     if not real:
         blocked = "Everyone in the list has a made-up address. Put the real employees in the list first, on People."
-    elif not microsoft.connected(config):
-        blocked = "Connect the mailbox first."
-    return {"live": is_live(), "sender_email": config["sender_email"], "receiver_email": config["receiver_email"],
+    elif not microsoft.connected(main_mailbox()):
+        blocked = "Connect a mailbox first."
+    return {"live": is_live(), "receiver_email": config["receiver_email"],
             "domains": real.most_common(), "made_up": len(people) - sum(real.values()), "scheduled": already_scheduled(people),
             "auto": {"time": auto["time"], "first": first_day(auto["time"])} if auto["on"] else None, "blocked": blocked}
 
@@ -198,8 +215,8 @@ def time_left():
     return not UNTIL or time.monotonic() < UNTIL
 
 
-def send(email, config):
-    """The only way a mail leaves. In test mode it always goes to the test address, and to nobody else."""
+def send(email, config, who):
+    """The only way a mail leaves, from the mailbox of who. In test mode it always goes to the test address, and to nobody else."""
     live = is_live()
     if not live and "@" not in config["receiver_email"]:
         raise UserError("Fill in the test address on the Settings page first.")
@@ -213,7 +230,7 @@ def send(email, config):
     else:
         email["cc"] = [i["email"] for i in cc if not made_up(i["email"]) and re.fullmatch(employees.EMAIL, i["email"])]
     try:
-        microsoft.send(email, config)
+        microsoft.send(email, who)
     except (microsoft.Busy, microsoft.NotConnected) as error:
         raise Later(str(error)) from None
     except microsoft.NotCertain:
@@ -316,6 +333,10 @@ def set_auto(body):
     auto = auto_settings()
     if body["on"] and not auto["on"]:
         auto["since"] = first_day(at)
+    if body.get("from") and body["from"] != auto.get("from"):
+        if not microsoft.connected(body["from"]):
+            raise UserError("That mailbox is not connected any more. Choose another one.")
+        auto["from"] = body["from"]
     auto |= {"on": bool(body["on"]), "time": at}
     state = load_state("days", {})
     save_state("days", {k: s for k, s in state.items() if not (s["status"] == "scheduled" and s.get("auto"))})
@@ -436,7 +457,7 @@ def clean_staff(body):
         sheets = cleaning.read_file(str(body["file"]["name"]), base64.b64decode(body["file"]["data"]))
     else:
         sheets = [("", cleaning.read_text(str(body.get("text") or "")))]
-    company = load_config()["sender_email"].rpartition("@")[2].lower()
+    company = microsoft.mailbox(main_mailbox()).get("address", "").rpartition("@")[2].lower()
     return cleaning.review(sheets, read_staff(), body.get("order", "auto"),
                            bool(body.get("replace")), body.get("columns"), [company] if company else [])
 
@@ -587,7 +608,7 @@ def send_mail(mail):
                 if key:  # so the automatic wish does not go out as well
                     save_state("days", days | {key: {"status": "sending", "at": now(), "email": info["email"], "name": info["name"],
                                                      "subject": email["subject"], "message": email["message"], **saved_cc(cc)}})
-                send(email, config)
+                send(email, config, sender(mail))
             except LeftOut as reason:
                 if key and recipient["status"] == "sending":
                     save_state("days", days)  # it did not go out after all
@@ -629,17 +650,16 @@ def send_due_wishes():
 
 
 def send_next_wish(tried):
-    """Send one wish that is due. Returns whether to go on."""
+    """Send one wish that is due and whose mailbox can send now. Returns whether there was one."""
     state = load_state("days", {})
     key = next((k for k, s in state.items() if k not in tried and s["status"] == "scheduled"
-                and datetime.fromisoformat(s["send_at"]) <= datetime.now()), None)
+                and datetime.fromisoformat(s["send_at"]) <= datetime.now() and microsoft.ready(sender(s))), None)
     if not key or not time_left():
         return False
     tried.add(key)
     saved = state[key]
     saved["status"] = "sending"  # saved first, so a crash can never cause a second send
     save_state("days", state)
-    go_on = True
     try:
         email, config, info = edited_email({"key": key, "subject": saved["subject"], "message": saved["message"], "cc": saved.get("cc")})
         if not same_person(saved, info):
@@ -651,11 +671,10 @@ def send_next_wish(tried):
             raise UserError(f"It could not be sent in time, and the day was {late} days ago. Send it now or skip it.")
         if date.today() > day:
             email["subject"] = mailer.belated(email["subject"])
-        send(email, config)
+        send(email, config, sender(saved))
         saved |= sent_now()
     except Later:
         saved["status"] = "scheduled"
-        go_on = False
     except Exception as error:
         saved["error"] = str(error)
         saved["tries"] = saved.get("tries", 0) + 1
@@ -665,7 +684,7 @@ def send_next_wish(tried):
             saved |= {"status": "scheduled", "send_at": soon()}
         saved["at"] = now()
     save_state("days", state)
-    return go_on
+    return True
 
 
 def too_late(mail):
@@ -683,9 +702,11 @@ def send_due_mails():
             mail |= {"status": "missed", "at": now()}
             save_mail(mail)
             continue
+        if not microsoft.ready(sender(mail)):
+            continue
         view = send_mail(mail)
         if view["status"] == "scheduled":
-            return  # no time left, or Microsoft wants us to wait
+            continue  # no time left, or Microsoft wants us to wait with this mailbox
         mail["tries"] = mail.get("tries", 0) + 1
         if view["status"] == "failed" and view["waiting"] and mail["tries"] < TRIES and not mail["hopeless"]:
             mail |= {"status": "scheduled", "send_at": soon()}  # it may be a passing problem
@@ -723,10 +744,15 @@ def take_in(row, new):
     elif not new and mail["online"].get("status") not in ("failed", "missed"):
         return  # already here
     send_at = datetime.now() if "online" in mail else datetime.fromisoformat(row["send_at"]).astimezone()
-    mail |= {"send_at": send_at.strftime("%Y-%m-%dT%H:%M"), "status": "scheduled", "error": "", "tries": 0, "online": {}}
+    mail |= {"send_at": send_at.strftime("%Y-%m-%dT%H:%M"), "status": "scheduled", "error": "", "tries": 0, "online": {}, "from": row.get("from_user")}
     if not any(r["status"] == "waiting" for r in mail["recipients"]):
         mail |= {"status": "failed", "error": "Nobody is waiting for this mail."}
     save_mail(mail)
+
+
+def waits_for(saved):
+    who = sender(saved)
+    return "" if microsoft.connected(who) else f"It waits until {microsoft.PEOPLE.get(who, {}).get('email') or 'someone'} connects a mailbox."
 
 
 def online_result(mail):
@@ -734,6 +760,8 @@ def online_result(mail):
     notes = []
     if view["status"] == "failed" and (view["waiting"] or not view["gone"] + view["left_out"]):
         notes.append(mail["error"])
+    elif view["status"] == "scheduled" and waits_for(mail):
+        notes.append(waits_for(mail))
     elif view["status"] == "scheduled" and mail.get("tries"):
         notes.append("Microsoft did not take it yet, so it is tried again in a few minutes.")
     if view["unsure"]:
@@ -785,6 +813,8 @@ def website_row(key, wishes, state, config):
     notes, sent = [], sum(s == "sent" for s in statuses.values())
     if status == "failed":
         notes.append(first["error"])
+    elif status == "scheduled" and not first.get("auto") and waits_for(first):
+        notes.append(waits_for(first))
     if 0 < sent < len(wishes):
         notes.append(f"Sent to {sent} of {len(wishes)}.")
     times = [saved[k]["at" if status == "sent" else "send_at"] for k in same] if status in ("sent", "scheduled") else []
@@ -809,7 +839,7 @@ def do_request(row, wishes, state):
             web = [asked["subject"], asked["message"]]
             subject, message = (mailer.fill_in(t, wish) for t in web)
             send_at = datetime.fromisoformat(asked["send_at"]).astimezone().strftime("%Y-%m-%dT%H:%M")
-            state[key] = {"status": "scheduled", "send_at": send_at, "subject": subject, "message": message, "web": web, **entry,
+            state[key] = {"status": "scheduled", "send_at": send_at, "subject": subject, "message": message, "web": web, "from": asked.get("by"), **entry,
                           **saved_cc("everyone_file" not in wish["occasion"] and asked.get("cc"))}
         elif asked["action"] == "skip":
             state[key] = {"status": "skipped", "at": now(), **entry}
@@ -820,16 +850,18 @@ def do_request(row, wishes, state):
 
 
 def due_now():
-    return any(at <= datetime.now() for at in scheduled_times())
+    """Whether something is due that can go out right now."""
+    return any(at <= datetime.now() and microsoft.ready(who) for at, who in scheduled())
 
 
-def scheduled_times():
-    return [datetime.fromisoformat(s["send_at"]) for s in [*load_state("days", {}).values(), *load_mails()] if s["status"] == "scheduled"]
+def scheduled():
+    """When each mail and wish goes out, and from whose mailbox."""
+    return [(datetime.fromisoformat(s["send_at"]), sender(s)) for s in [*load_state("days", {}).values(), *load_mails()] if s["status"] == "scheduled"]
 
 
 def fingerprint(paths):
-    """Changes when one of these files changes, or when a new day starts."""
-    found = hashlib.sha256(str(date.today()).encode())
+    """Changes when one of these files changes, when a mailbox is connected or lost, or when a new day starts."""
+    found = hashlib.sha256(json.dumps([str(date.today()), {who: microsoft.connected(who) for who in microsoft.PEOPLE}]).encode())
     for path in paths:
         found.update(path.read_bytes() if path.exists() else b"-")
     return found.hexdigest()
@@ -866,7 +898,10 @@ def share_wishes(site):
 def problems():
     """What someone should know when they open the website."""
     config = load_config()
-    found = [p for p in [microsoft.problem(config)] if p]
+    main = main_mailbox()
+    found = [microsoft.problem(main)] if main in microsoft.PEOPLE and microsoft.problem(main) else []  # if nobody has connected one, the page asks for it
+    if main and main not in microsoft.PEOPLE:
+        found = ["The mailbox for the automatic wishes is gone, so they wait. Choose another one on Settings."]
     if config["key_expires"]:
         left = (date.fromisoformat(config["key_expires"]) - date.today()).days
         if left <= 30:
@@ -875,8 +910,8 @@ def problems():
 
 
 def tell_website(site):
-    auto, config = auto_settings(), load_config()
-    site.seen(not is_live(), auto["time"] if auto["on"] else "", config["sender_email"] if microsoft.connected(config) else "", " ".join(problems())[:600])
+    auto, main = auto_settings(), main_mailbox()
+    site.seen(not is_live(), auto["time"] if auto["on"] else "", microsoft.mailbox(main)["address"] if microsoft.connected(main) else "", " ".join(problems())[:600])
 
 
 def exchange(site):
@@ -918,16 +953,15 @@ def read_festivals():
 
 def get_settings(_query):
     config = load_config()
-    return {**{k: config[k] for k in ("sender_email", "receiver_email", "sender_name", "key_expires")}, "auto": auto_settings(), "live": is_live(),
-            "mailbox": {"connected": microsoft.connected(config), "at": microsoft.MAILBOX.get("at", ""), "problem": microsoft.problem(config)},
+    return {**{k: config[k] for k in ("receiver_email", "sender_name", "key_expires")}, "auto": auto_settings() | {"from": main_mailbox()}, "live": is_live(),
+            "mailboxes": [{"id": who, "address": microsoft.mailbox(who)["address"]} for who in microsoft.PEOPLE if microsoft.connected(who)],
             "festivals": read_festivals()}
 
 
 def save_settings(body):
-    new = {k: " ".join(str(body[k]).split()) for k in ("sender_email", "receiver_email", "sender_name", "key_expires")}
-    for key, name in (("sender_email", "mailbox"), ("receiver_email", "test address")):
-        if not re.fullmatch(employees.EMAIL, new[key]):
-            raise UserError(f"The {name} is not a valid email address.")
+    new = {k: " ".join(str(body[k]).split()) for k in ("receiver_email", "sender_name", "key_expires")}
+    if not re.fullmatch(employees.EMAIL, new["receiver_email"]):
+        raise UserError("The test address is not a valid email address.")
     if not 1 <= len(new["sender_name"]) <= 100:
         raise UserError("Fill in the name under each mail, for example HR Team.")
     if new["key_expires"]:
@@ -935,7 +969,7 @@ def save_settings(body):
             new["key_expires"] = str(date.fromisoformat(new["key_expires"]))
         except ValueError:
             raise UserError("Choose the day the key expires, or leave it empty.") from None
-    save_state("settings", load_state("settings", {}) | new)  # with another mailbox, mails wait until that one is connected
+    save_state("settings", load_state("settings", {}) | new)
     return {}
 
 

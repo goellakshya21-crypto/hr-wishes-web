@@ -211,7 +211,6 @@ def build_email(wish, config):
         if "banner" in inline else ""
     )
     email = {
-        "from": config["sender_email"],
         "to": info["email"],
         "subject": subject,
         "message": message,

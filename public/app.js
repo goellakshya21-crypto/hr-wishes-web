@@ -2,7 +2,7 @@
 const $ = id => document.getElementById(id);
 const { url, key } = window.HR_WISHES;
 const STORE = 'hr-wishes-login';
-const S = { login: null, people: [], owner: false, on: false, auto: '', page: 'today',
+const S = { login: null, id: '', boxes: {}, people: [], owner: false, on: false, auto: '', page: 'today',
   editing: null, typed: false, ready: '' };  // the form on New mail: the scheduled mail that is being changed, whether someone typed something, and the ready-made text
 
 /* ---------- small helpers ---------- */
@@ -131,6 +131,7 @@ async function enter() {
   const role = await data('rpc/my_role', 'POST', {});
   if (role !== 'sender') throw loggedOut(['laptop', 'server'].includes(role) ? 'This login is only for the program itself.' : 'This login has no access yet. Ask the person who runs HR Wishes.');
   $('who').textContent = S.login.email;
+  S.id = await data('rpc/sender_id', 'POST', {});
   S.owner = await data('rpc/is_owner', 'POST', {}); $('tab-settings').hidden = !S.owner;
   await loadPeople();
   view('app');
@@ -146,7 +147,10 @@ async function show(page) {
   await refresh();
 }
 for (const p in PAGES) $('tab-' + p).onclick = () => run(null, () => show(p));
-async function loadStatus() { drawStatus((await data('laptop?select=last_seen,test_mode,auto_at,mailbox,problem'))[0]); }
+async function loadStatus() {
+  const [[now], boxes] = await Promise.all([data('laptop?select=last_seen,test_mode,auto_at,mailbox,problem'), data('mailboxes?select=user_id,address,connected,problem')]);
+  S.boxes = Object.fromEntries(boxes.map(b => [b.user_id, b])); drawStatus(now);
+}
 async function refresh(byItself) {
   await loadStatus();
   if (!(byItself && ['staff', 'templates', 'settings'].includes(S.page))) await PAGES[S.page]();  // those are only read when someone opens them
@@ -268,14 +272,15 @@ const submit = (button, later) => run(button, async () => {
   if (!recipients.length) throw new Error('Choose who to send it to.');
   mailCC.check(recipients);
   if (!(mail.subject && mail.message)) throw new Error('Please fill in both the subject and the message.');
+  const from = myMailbox();
   if (later) {
     if (!$('at').value) throw new Error('Choose a date and time.');
     if (new Date($('at').value) <= new Date()) throw new Error('Choose a time in the future.');
     mail.send_at = new Date($('at').value).toISOString();
   }
   const old = S.editing, who = people(recipients.length) + ccQuestion(mail.cc, S.people, recipients);
-  if (!confirm(old && later ? `Save your changes? This mail goes out on ${when(mail.send_at)} to ${who}.`
-    : `${later ? 'Schedule' : 'Send'} this mail for ${who}?`)) return;
+  if (!confirm(old && later ? `Save your changes? This mail goes out on ${when(mail.send_at)} to ${who}, from ${from}.`
+    : `${later ? 'Schedule' : 'Send'} this mail for ${who}, from ${from}?`)) return;
   if (old) {
     try {
       await data('rpc/edit_mail', 'POST', { mail_id: old.id, last_edit: old.edited_at, new_kind: kind, new_recipients: recipients,
@@ -290,15 +295,46 @@ const submit = (button, later) => run(button, async () => {
 $('form').onsubmit = e => { e.preventDefault(); submit($('main-button'), !!S.editing); };
 $('other-button').onclick = () => submit($('other-button'), !S.editing);
 
+/* ---------- everyone sends from their own mailbox ---------- */
+function myMailbox() {  // its address, for the question before a mail goes out
+  const mine = S.boxes[S.id];
+  if (!(mine && mine.connected)) throw new Error(`Connect your mailbox first: press "${$('my-mailbox').textContent}" at the top.`);
+  return mine.address;
+}
+// Microsoft's own page opens, and it sends the person back to here
+$('my-mailbox').onclick = () => run($('my-mailbox'), async () => {
+  const reply = await fetch('/api/connect', { method: 'POST', headers: { Authorization: 'Bearer ' + await token() } });
+  const found = await reply.json().catch(() => ({}));
+  if (!reply.ok) throw new Error(found.error || 'This did not work. Try again in a minute.');
+  location.assign(found.address);
+});
+const CONNECTED = {
+  stopped: 'Your mailbox was not connected, because the sign-in was cancelled.', again: 'That took too long or was opened twice. Try again.',
+  approval: 'Microsoft wants your IT to approve the app first. Ask them to click "Grant admin consent" for it.',
+  key: 'Microsoft does not accept the app\'s key. Ask IT to check it.', failed: 'Microsoft did not connect your mailbox. Try again in a few minutes.',
+};
+async function backFromMicrosoft() {
+  const word = new URLSearchParams(location.search).get('mailbox');
+  if (!word) return;
+  history.replaceState(null, '', location.pathname);
+  if (word === 'connected' && S.login) { toast(`Connected. What you send now goes out from ${myMailbox()}.`); await wake(); }
+  else if (CONNECTED[word]) toast(CONNECTED[word], true);
+}
+
 function drawStatus(now) {
   const seen = now.last_seen && new Date(now.last_seen), works = !!seen && Date.now() - seen < 4 * 60000;
-  S.on = works && !!now.mailbox;
+  const mine = S.boxes[S.id], ok = !!mine && mine.connected;
+  S.on = works && ok;
   $('state').className = S.on ? 'state on' : 'state';
-  $('state').textContent = S.on ? `Sending works. Mails go ${now.test_mode ? 'out' : 'to the employees'} within a minute, from ${now.mailbox}.`
-    : works ? 'Mails are waiting.' : seen ? `Sending has stopped (last seen ${when(seen)}). Mails wait and go out when it works again.` : 'Sending is not set up yet, so mails will wait.';
-  $('problem').hidden = !now.problem; $('problem').textContent = now.problem;
+  $('state').textContent = S.on ? `Sending works. Your mails go ${now.test_mode ? 'out' : 'to the employees'} within a minute, from ${mine.address}.`
+    : !works ? (seen ? `Sending has stopped (last seen ${when(seen)}). Mails wait and go out when it works again.` : 'Sending is not set up yet, so mails will wait.')
+    : mine ? `Your mailbox ${mine.address} has to be connected again before you can send.` : 'Connect your mailbox once, so that your mails go out from your own address.';
+  $('my-mailbox').hidden = false; $('my-mailbox').className = ok ? 'small' : 'main';
+  $('my-mailbox').textContent = ok ? 'Change mailbox' : mine ? 'Connect again' : 'Connect my mailbox';
+  const problems = [now.problem, mine && !(now.problem || '').includes(mine.problem) && mine.problem].filter(Boolean).join(' ');
+  $('problem').hidden = !problems; $('problem').textContent = problems;
   S.auto = now.auto_at;
-  $('auto-note').textContent = S.auto ? `Each day's wishes go out by themselves at ${clock(S.auto)}. You can change or cancel one before that.`
+  $('auto-note').textContent = S.auto ? `Each day's wishes go out by themselves at ${clock(S.auto)}${now.mailbox ? ', from ' + now.mailbox : ''}. You can change or cancel one before that.`
     : 'Automatic wishes are off, so someone has to click Send now or Schedule.';
 }
 function statusText(m) {
@@ -323,6 +359,7 @@ async function loadMails() {
     const kind = (KINDS[m.kind] || KINDS.message)[0], title = subjectFor(m, names) || kind;
     const first = m.recipients.slice(0, 3).map(id => names[id] || id).join(', ');
     const button = (text, path, question) => { const b = el('button', text); b.type = 'button'; bar.append(b); b.onclick = () => run(b, async () => {
+      if (path === 'send_again') myMailbox();
       if (question && !confirm(question)) return;
       try {
         await data('rpc/' + path, 'POST', { mail_id: m.id });
@@ -335,7 +372,8 @@ async function loadMails() {
     if (['waiting', 'failed', 'missed'].includes(m.status)) button('Cancel', 'cancel_mail');
     box.append(el('strong', title), el('small', (m.subject && kind ? kind + ' to ' : 'To ') + first + (m.recipients.length > 3 ? ` and ${m.recipients.length - 3} more` : '') + (m.cc.length ? '. CC: ' + ccText(m.cc, S.people) : '')),
       el('div', statusText(m), 'status ' + m.status), el('small', `${when(m.created_at)} by ${m.created_by_email}`
-        + (m.edited_at ? `, changed ${when(m.edited_at)} by ${m.edited_by_email}` : '')));
+        + (m.edited_at ? `, changed ${when(m.edited_at)} by ${m.edited_by_email}` : '')
+        + (S.boxes[m.from_user] && !['sent', 'cancelled'].includes(m.status) ? `. Goes out from ${S.boxes[m.from_user].address}` : '')));
     if (bar.children.length) box.append(bar);
     return box;
   }));
@@ -489,6 +527,7 @@ function wishTime() {
   return at.toISOString();
 }
 async function askFor(wishes, action, at, done) {
+  if (['schedule', 'send'].includes(action)) myMailbox();
   try {
     for (const w of wishes) {
       const [subject, message, cc] = w.key === W.current.key ? [$('w-subject').value.trim(), $('w-message').value.trim(), wishCC.get()] : [w.subject, w.message, w.cc];
@@ -507,7 +546,7 @@ $('w-save').onclick = e => run(e.target, async () => {
 $('w-send').onclick = e => run(e.target, async () => {
   const w = W.current; wishCC.check([w.key]);
   const who = w.name + ccQuestion(wishCC.get(), S.people, [w.key.split('|').pop()]);
-  if (!confirm(w.day > localDate() ? `This wish is for ${dayName(w.day, { day: 'numeric', month: 'long' })}. Send it today anyway? ${who}` : `Send this wish now? ${who}`)) return;
+  if (!confirm(w.day > localDate() ? `This wish is for ${dayName(w.day, { day: 'numeric', month: 'long' })}. Send it today anyway? ${who}, from ${myMailbox()}` : `Send this wish now? ${who}, from ${myMailbox()}`)) return;
   await askFor([w], 'send', null, 'On its way');
 });
 $('w-skip').onclick = e => run(e.target, async () => {
@@ -519,7 +558,7 @@ $('send-all').onclick = e => run(e.target, async () => {
   const ready = W.rows.filter(w => w.status === 'ready'), later = $('day').value > localDate();
   const at = !later ? null : W.current.status === 'ready' ? wishTime() : new Date(`${W.day}T${S.auto || '09:00'}`);  // not the day another wish was moved to
   if (W.current.status === 'ready') wishCC.check([W.current.key]);
-  if (!confirm(later ? `Schedule ${ready.length} wishes for ${when(at)}?` : `Send ${ready.length} wishes now?`)) return;
+  if (!confirm(later ? `Schedule ${ready.length} wishes for ${when(at)}, from ${myMailbox()}?` : `Send ${ready.length} wishes now, from ${myMailbox()}?`)) return;
   await askFor(ready, later ? 'schedule' : 'send', at, later ? 'Scheduled for ' + when(at) : 'On their way');
 });
 

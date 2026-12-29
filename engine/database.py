@@ -105,17 +105,17 @@ class Website:
     def read_file(self, name):
         return self.call("read_file", again=True, file_name=name)
 
-    def read_mailbox(self):
-        return self.call("read_mailbox", again=True)
+    def read_mailboxes(self):
+        return self.call("read_mailboxes", again=True)
 
-    def keep_mailbox(self, mailbox, last_id):
-        self.call("keep_mailbox", again=True, new_mailbox=mailbox, last_id=last_id)
+    def save_mailbox(self, who, mailbox, last_id):
+        self.call("save_mailbox", again=True, for_user=who, new_mailbox=mailbox, last_id=last_id)
 
-    def start_sign_in(self, state, verifier):
-        self.call("start_sign_in", new_state=state, new_verifier=verifier)
+    def start_sign_in(self, state, verifier, who):
+        self.call("start_sign_in", new_state=state, new_verifier=verifier, for_user=who)
 
-    def finish_sign_in(self, state):
-        return self.call("finish_sign_in", old_state=state)
+    def end_sign_in(self, state):
+        return self.call("end_sign_in", old_state=state)
 
     def share(self, table, key, rows):
         """Make a table online the same as these rows."""
@@ -152,7 +152,7 @@ class Website:
 
     def due(self):
         """Mails that are due, and those that were already taken but not finished."""
-        return self.data(f"mails?select=id,kind,recipients,cc,subject,message,send_at,status&send_at=lte.{utc_now()}&order=send_at&or="
+        return self.data(f"mails?select=id,kind,recipients,cc,subject,message,send_at,status,from_user&send_at=lte.{utc_now()}&order=send_at&or="
                          f"(status.eq.waiting,and(status.eq.sending,taken_by.eq.{self.name}))")
 
     def waiting(self):

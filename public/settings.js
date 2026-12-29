@@ -1,18 +1,17 @@
 'use strict';
-/* The Settings page, only for people who may open it: the mailbox, who gets the mails, automatic wishes and festivals. */
+/* The Settings page, only for people who may open it: the name under the mails, who gets them, automatic wishes and festivals. */
 $('settings').innerHTML = `
   <div class="bar title"><h2>Settings</h2></div>
   <div class="cols">
     <form class="panel" id="e-form">
-      <h3 class="top">Mailbox</h3>
-      <p id="e-mailbox" role="status"></p>
-      <div class="field"><label for="e-sender">Send mails from this mailbox</label><input type="email" id="e-sender" required></div>
+      <h3 class="top">Mails</h3>
+      <p class="soft">Everyone's mails go out from their own mailbox, which they connect at the top of the page.</p>
       <div class="field"><label for="e-name">Name under each mail</label><input type="text" id="e-name" maxlength="100" placeholder="HR Team" required></div>
       <div class="field" id="e-test-box" hidden><label for="e-test">Test address</label><input type="email" id="e-test" required>
         <small>In test mode every mail goes here, not to the employees.</small></div>
       <div class="field"><label for="e-expires">Last day of the app's key for Microsoft</label><input type="date" id="e-expires">
         <small>IT chooses this day when they make the key. You get a warning 30 days before it.</small></div>
-      <div class="bar"><button class="main" id="e-save">Save</button><button type="button" id="e-connect"></button></div>
+      <button class="main" id="e-save">Save</button>
     </form>
     <div>
       <div class="panel gap" id="v-box" hidden>
@@ -32,6 +31,8 @@ $('settings').innerHTML = `
         <h3 class="top">Automatic wishes</h3>
         <label class="check"><input type="checkbox" id="a-on"> Send each day's wishes by themselves</label>
         <div class="field"><label for="a-time">At this time (India)</label><input type="time" id="a-time" required></div>
+        <div class="field"><label for="a-from">From this mailbox</label><select id="a-from"></select>
+          <small>A wish that someone sends or schedules on Today goes out from their own mailbox.</small></div>
         <button class="main" id="a-save">Save</button>
       </form>
     </div>
@@ -44,14 +45,14 @@ $('settings').innerHTML = `
   </form>`;
 
 const E = { found: null, live: null, typed: false };  // typed: something on this page that is not saved yet
-const SETTING_FIELDS = { sender_email: 'e-sender', receiver_email: 'e-test', sender_name: 'e-name', key_expires: 'e-expires' };
+const SETTING_FIELDS = { receiver_email: 'e-test', sender_name: 'e-name', key_expires: 'e-expires' };
 async function loadSettings() {
   if (E.typed) return;
   const found = E.found = await api('/api/settings');
   for (const k in SETTING_FIELDS) $(SETTING_FIELDS[k]).value = found[k];
-  $('e-mailbox').className = 'status ' + (found.mailbox.connected && !found.mailbox.problem ? 'sent' : 'failed');
-  $('e-mailbox').textContent = !found.mailbox.at ? 'Not connected yet. Press Connect mailbox below.' : found.mailbox.problem || `Connected on ${when(found.mailbox.at)}.`;
-  $('e-connect').textContent = found.mailbox.connected ? 'Connect again' : 'Connect mailbox';
+  $('a-from').replaceChildren(...found.mailboxes.map(m => option(m.id, m.address)));
+  if (!found.mailboxes.some(m => m.id === found.auto.from)) $('a-from').prepend(option('', found.mailboxes.length ? 'Choose a mailbox…' : 'No mailbox is connected yet'));
+  $('a-from').value = found.mailboxes.some(m => m.id === found.auto.from) ? found.auto.from : '';
   $('a-on').checked = found.auto.on; $('a-time').value = found.auto.time;
   $('v-now').textContent = found.live ? `Live: every mail goes to the employee's own address.` : `Test mode: every mail goes to ${found.receiver_email || 'the test address'}, not to the employees.`;
   $('v-open').textContent = found.live ? 'Back to test mode' : 'Send to the employees…'; $('v-panel').hidden = true; $('v-open').hidden = false;
@@ -62,34 +63,11 @@ const mayLeaveSettings = () => !E.typed || confirm('Leave Settings without savin
 async function saved(text) { E.typed = false; await loadSettings(); toast(text); }
 
 for (const id of ['e-form', 'a-form', 'f-form']) $(id).oninput = () => E.typed = true;
-const mailboxFields = () => Object.fromEntries(Object.entries(SETTING_FIELDS).map(([k, id]) => [k, $(id).value.trim()]));
-$('e-form').onsubmit = e => { e.preventDefault(); run($('e-save'), async () => { await api('/api/settings/save', mailboxFields()); await saved('Saved'); }); };
-
-// Microsoft's own page opens, and it sends the person back to here
-$('e-connect').onclick = () => run($('e-connect'), async () => {
-  if (!$('e-form').reportValidity()) return;
-  await api('/api/settings/save', mailboxFields());
-  const reply = await fetch('/api/connect', { method: 'POST', headers: { Authorization: 'Bearer ' + await token() } });
-  const found = await reply.json().catch(() => ({}));
-  if (!reply.ok) throw new Error(found.error || 'This did not work. Try again in a minute.');
-  E.typed = false; location.assign(found.address);
-});
-const CONNECTED = {
-  connected: ['The mailbox is connected.'], other: ['You signed in with another account than the mailbox on Settings, so it was not connected. Try again with the right one.', true],
-  stopped: ['The mailbox was not connected, because the sign-in was cancelled.', true], again: ['That took too long or was opened twice. Press Connect mailbox again.', true],
-  approval: ['Microsoft wants your IT to approve the app first. Ask them to click "Grant admin consent" for it.', true],
-  key: ['Microsoft does not accept the app\'s key. Ask IT to check it.', true], failed: ['Microsoft did not connect the mailbox. Try again in a few minutes.', true],
-};
-async function backFromMicrosoft() {
-  const word = new URLSearchParams(location.search).get('mailbox');
-  if (!word) return;
-  history.replaceState(null, '', location.pathname);
-  if (S.owner && S.login) await show('settings');
-  if (CONNECTED[word]) toast(...CONNECTED[word]);
-}
+const mailFields = () => Object.fromEntries(Object.entries(SETTING_FIELDS).map(([k, id]) => [k, $(id).value.trim()]));
+$('e-form').onsubmit = e => { e.preventDefault(); run($('e-save'), async () => { await api('/api/settings/save', mailFields()); await saved('Saved'); }); };
 
 $('a-form').onsubmit = e => { e.preventDefault(); run($('a-save'), async () => {
-  await api('/api/settings/auto', { on: $('a-on').checked, time: $('a-time').value });
+  await api('/api/settings/auto', { on: $('a-on').checked, time: $('a-time').value, from: $('a-from').value });
   await saved($('a-on').checked ? `Each day's wishes now go out by themselves at ${clock($('a-time').value)}.` : 'Automatic wishes are off.');
 }); };
 
@@ -104,7 +82,7 @@ $('v-open').onclick = () => run($('v-open'), async () => {
   $('v-what').textContent = 'After this, each mail goes to the employee\'s own address.';
   if (count) facts.push(`${people(count)} can get mail: ` + live.domains.map(d => `${d[1]} at ${d[0]}`).join(', ') + '.');
   if (live.made_up) facts.push(`${people(live.made_up)} with a made-up address, such as example.com, will not get anything.`);
-  facts.push(`The mails come from ${live.sender_email}. Employees see the name of that mailbox and can reply to it.`);
+  facts.push('Each mail comes from the mailbox of the person who sends it. Employees see the name of that mailbox and can reply to it.');
   facts.push(live.auto ? `The first automatic wishes go out ${live.auto.first > localDate() ? 'tomorrow' : 'today'} at ${clock(live.auto.time)}. Nothing goes out right away.` : 'Automatic wishes are off, so someone has to click Send now or Schedule.');
   $('v-facts').replaceChildren(...facts.map(f => el('li', f)));
   $('v-list-box').hidden = !live.scheduled.length;
@@ -140,5 +118,5 @@ $('f-form').onsubmit = e => { e.preventDefault(); run($('f-save'), async () => {
 function clearSettings() {
   E.found = E.live = null; E.typed = false;
   for (const id of ['e-form', 'a-form', 'f-form']) $(id).reset();
-  for (const id of ['f-rows', 'v-list', 'v-facts', 'v-now', 'e-mailbox']) $(id).replaceChildren();
+  for (const id of ['f-rows', 'v-list', 'v-facts', 'v-now', 'a-from']) $(id).replaceChildren();
 }

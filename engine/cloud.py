@@ -3,7 +3,6 @@
 Only one run works at a time. It holds the run in the database, and every save checks that it still does. A mail is written
 down as "sending" before it goes to Microsoft, so a run that stops half way can never cause a second mail.
 """
-import json
 import os
 import secrets
 import tempfile
@@ -93,7 +92,8 @@ def work(run_id, start):
             files = Files(online, run_id, Path(folder), start)
             app.use_folder(Path(folder))
             app.SITE, app.SAVED, app.FETCH_BACKUP, app.PLACE = online, files.save, files.fetch_backup, online.url
-            microsoft.MAILBOX, microsoft.KEEP = online.read_mailbox() or {}, online.keep_mailbox
+            microsoft.PEOPLE = {p["user"]: {"email": p["email"], "mailbox": p["mailbox"] or {}} for p in online.read_mailboxes()}
+            microsoft.KEEP = online.save_mailbox
             do_everything(online, run_id, files)
             next_run = next_time()
         online.end_run(run_id, next_run)
@@ -117,8 +117,7 @@ def do_everything(online, run_id, files):
         app.exchange(online)
         if app.schedule_wishes():  # someone took back a skip
             app.exchange(online)
-        config = app.load_config()
-        if not (app.due_now() and microsoft.connected(config) and microsoft.WAIT[0] < time.monotonic() < stop):
+        if not (app.due_now() and time.monotonic() < stop):
             break
         app.UNTIL = min(stop, time.monotonic() + TURN)
         app.send_due_wishes()
@@ -139,47 +138,47 @@ def answer_all(online):
 def next_time():
     """When there is something to do again, if nobody asks for anything before that."""
     now, tomorrow = datetime.now(), datetime.combine(date.today() + timedelta(days=1), datetime.min.time()) + timedelta(minutes=1)
-    at = min([tomorrow, *app.scheduled_times()])
-    if at <= now:
-        if not microsoft.connected(app.load_config()):
+    times = [tomorrow]
+    for at, who in app.scheduled():
+        if at <= now and not microsoft.connected(who):
             at = now + timedelta(minutes=30)  # connecting the mailbox starts a run right away
-        elif (wait := microsoft.WAIT[0] - time.monotonic()) > 0:
+        elif at <= now and (wait := microsoft.WAIT.get(who, 0) - time.monotonic()) > 0:
             at = now + timedelta(seconds=wait)
-    return at.astimezone()
+        times.append(at)
+    return min(times).astimezone()
 
 
-# ---------- connecting the mailbox ----------
+# ---------- connecting a mailbox ----------
 
 def back():
     return os.environ["SITE_URL"].rstrip("/") + "/api/callback"
 
 
-def start_connecting():
+def start_connecting(who):
     """Returns Microsoft's sign-in page, and the state that this browser has to bring back."""
     state, verifier = secrets.token_urlsafe(32), secrets.token_urlsafe(48)
-    site().start_sign_in(state, verifier)
+    site().start_sign_in(state, verifier, who)
     return microsoft.sign_in_address(state, verifier, back()), state
 
 
 def finish_connecting(given, cookie):
-    """given: what Microsoft's page sent back. Returns one word for the Settings page."""
+    """given: what Microsoft's page sent back. Returns one word for the website."""
     state = given.get("state", "")
     if not state or not secrets.compare_digest(state.encode(), cookie.encode()):
         return "again"
-    verifier = site().finish_sign_in(state)
-    if not verifier:
+    started = site().end_sign_in(state)
+    if not started:
         return "again"
     if not given.get("code"):
         print("sign-in:", given.get("error"), given.get("error_description", "")[:300])
         return "approval" if given.get("error") == "consent_required" or "AADSTS65001" in given.get("error_description", "") or \
             "AADSTS90094" in given.get("error_description", "") else "stopped"
-    wanted = json.loads(site().read_file("app_data/settings.json") or "{}").get("sender_email", "")
     try:
-        mailbox = microsoft.connect(given["code"], verifier, back(), wanted) if wanted else None
+        mailbox = microsoft.connect(given["code"], started["verifier"], back())
     except (microsoft.Answer, microsoft.Busy, microsoft.NotCertain) as error:
         print("connecting:", error)
         return "key" if getattr(error, "code", "") == "invalid_client" else "failed"
     if not mailbox:
-        return "other"
-    site().keep_mailbox(mailbox, None)
+        return "failed"
+    site().save_mailbox(started["user"], mailbox, None)
     return "connected"

@@ -1,6 +1,6 @@
 # HR Wishes
 
-A small web app that sends birthday, work anniversary and festival mails to the people of a company. An HR team can also write or schedule its own mails, from any device. The mails go out through the company's Microsoft 365 mailbox.
+A small web app that sends birthday, work anniversary and festival mails to the people of a company. An HR team can also write or schedule its own mails, from any device. Everyone's mails go out from their own Microsoft 365 mailbox.
 
 ## How it works
 
@@ -21,7 +21,8 @@ Web page  -->  Database and logins (Supabase)  <--  Program (Python on Vercel)  
 - **New mail**: your own message, a wish or a festival greeting, to everyone, one department or chosen people, with others in CC
 - **People**: upload an Excel file and it is cleaned and checked before anything is saved: columns in any order, misspelled titles, mixed date formats, duplicates and mistyped emails. Add, edit, remove and undo
 - **Templates**: change the texts of the mails that go out by themselves
-- **Settings**, for owners only: connect the mailbox, test mode, the time of the automatic wishes, and the list of festivals
+- **Your own mailbox**: each person connects theirs once, with one click and Microsoft's own sign-in, and what they send goes out from it
+- **Settings**, for owners only: test mode, the time and the mailbox of the automatic wishes, and the list of festivals
 - Works on phones
 
 ## Design choices
@@ -30,7 +31,7 @@ Web page  -->  Database and logins (Supabase)  <--  Program (Python on Vercel)  
 - **No duplicate emails.** A mail is written down as "sending" before it goes to Microsoft. After a crash or a lost connection it is shown as "not certain" and never sent again by itself. Only one run works at a time: it holds a lease in the database, and every save checks that it still does.
 - **Certainly not sent, or not certain.** When Microsoft is busy or cannot be reached, the mail waits and is tried again. When the answer gets lost after everything was handed over, a person decides.
 - **Test mode first.** Every mail goes to one test address until an owner switches that off, after seeing who will get mail and what is still scheduled. A copy of the data in another database is always in test mode.
-- **The app never sees a password.** The mailbox is connected on Microsoft's own page (authorization code flow with PKCE). The app may only send mail and read whose mailbox it is. The sign-in is kept encrypted in the database's vault.
+- **The app never sees a password.** A mailbox is connected on Microsoft's own page (authorization code flow with PKCE). The app may only send mail and read whose mailbox it is. Each sign-in is kept encrypted in the database's vault.
 - **The employee list is locked away.** Birthdays, addresses and history are in a table that no login can read directly. The People page gets the list from the program, only for whoever asked, and the answer is deleted right after.
 - **Almost nothing runs when there is nothing to do.** The timer asks the database one short question a minute, and the program only starts when there is work.
 - **No framework, no build step, no packages.** Plain HTML, CSS and JavaScript with a strict content security policy, and Python with only its standard library.
@@ -40,7 +41,7 @@ Web page  -->  Database and logins (Supabase)  <--  Program (Python on Vercel)  
 | Path | What it is |
 |---|---|
 | `public/` | The web page |
-| `api/` | The three addresses of the program: run, connect the mailbox, and back from Microsoft |
+| `api/` | The three addresses of the program: run, connect a mailbox, and back from Microsoft |
 | `engine/app.py` | Who gets which mail and when, and the answers for the website |
 | `engine/mailer.py`, `engine/templates/`, `engine/images/` | What a mail looks like |
 | `engine/cleaning.py`, `engine/employees.py` | Reading and cleaning Excel files, and the employee list |
@@ -56,7 +57,7 @@ Web page  -->  Database and logins (Supabase)  <--  Program (Python on Vercel)  
 2. **Microsoft Entra**: register an app (single tenant) with the delegated permissions `Mail.Send`, `User.Read` and `offline_access`, the redirect address `https://<your site>/api/callback`, and a client secret.
 3. **Vercel**: fill in `public/config.js`, and set these environment variables: `SUPABASE_URL`, `SUPABASE_KEY` (the publishable one), `SERVER_EMAIL`, `SERVER_PASSWORD`, `MICROSOFT_TENANT`, `MICROSOFT_CLIENT`, `MICROSOFT_SECRET` and `SITE_URL`. Never put them in a file here.
 4. Run `timer.sql` with your address, and switch the program on: `update public.engine set is_on = true;`
-5. Open Settings on the website, fill in the mailbox and the test address, and press Connect mailbox.
+5. Log in on the website, press Connect my mailbox, and fill in the test address on Settings. Everyone else connects their own mailbox the first time they log in.
 
 ## Built with
 

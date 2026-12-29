@@ -38,11 +38,12 @@ def connect(method, _path, headers):
     if method != "POST":
         return 405, {}, {"error": "Use POST."}
     token = bearer(headers)
-    if not token or ask("is_owner", {}, token) is not True:
-        return 403, {}, {"error": "Only someone who may open Settings can connect the mailbox."}
+    who = token and ask("sender_id", {}, token)
+    if not who:
+        return 403, {}, {"error": "Please log in again."}
     if not all(os.environ.get(k) for k in ("MICROSOFT_TENANT", "MICROSOFT_CLIENT", "MICROSOFT_SECRET")):
         return 409, {}, {"error": "The app's IDs and key for Microsoft are not filled in yet."}
-    address, state = cloud.start_connecting()
+    address, state = cloud.start_connecting(who)
     return 200, {"Set-Cookie": cookie(state, 600)}, {"address": address}
 
 
