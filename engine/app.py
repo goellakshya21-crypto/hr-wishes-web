@@ -6,7 +6,6 @@ every change at once. In test mode every mail goes to the test address; see is_l
 import base64
 import csv
 import hashlib
-import html
 import json
 import re
 import time
@@ -208,8 +207,6 @@ def send(email, config):
     if len(cc) > MAX_CC:
         raise Hopeless(f"{len(cc)} people in CC is too many for one mail. Choose at most {MAX_CC}, for example a few departments.")
     if not live:
-        if cc:
-            email["html"] = with_test_note(email["html"], cc)
         email |= {"to": config["receiver_email"], "cc": []}  # test mode never emails employees, also not in CC
     elif made_up(email["to"]) or not re.fullmatch(employees.EMAIL, email["to"]):
         raise LeftOut(f"{email['to']} is not a real email address")
@@ -249,14 +246,6 @@ def cc_people(cc, people, info=None):
     if info:
         found.pop(info["email"].lower(), None)
     return list(found.values())
-
-
-def with_test_note(page, cc):
-    names = ", ".join(i["name"] for i in cc[:10]) + (f" and {len(cc) - 10} more" if len(cc) > 10 else "")
-    note = (f"Test mode: nobody in CC gets this. For real, {len(cc)} {'person gets' if len(cc) == 1 else 'people get'} "
-            f"a copy: {names}.")
-    return re.sub(r"<body[^>]*>", lambda m: m[0] + '<p style="max-width:600px; margin:0 auto 16px; padding:10px 14px; '
-                  f'background:#fff3cd; color:#5c4400; font-size:14px;">{html.escape(note)}</p>', page, count=1)
 
 
 # ---------- wishes ----------
@@ -456,12 +445,15 @@ def import_staff(body):
     """Save the reviewed rows, all or none."""
     if not body["rows"]:
         raise UserError("There is nobody to import.")
-    rows, problems = employees.merge(read_staff(), body["rows"], bool(body.get("replace")))
+    before = read_staff()
+    rows, problems = employees.merge(before, body["rows"], bool(body.get("replace")))
     if not problems:
         write_staff(rows)
         auto = auto_settings()
-        if auto["on"] and auto["since"] < str(date.today()):  # no belated wishes for people who were only just added
-            save_state("auto", auto | {"since": str(date.today())})
+        # No belated wishes for people who were only just added, and after the very first import there is time to check the list
+        since = str(date.today()) if before else first_day(auto["time"])
+        if auto["on"] and auto["since"] < since:
+            save_state("auto", auto | {"since": since})
     return {"problems": problems, "saved": 0 if problems else len(body["rows"])}
 
 
@@ -943,9 +935,7 @@ def save_settings(body):
             new["key_expires"] = str(date.fromisoformat(new["key_expires"]))
         except ValueError:
             raise UserError("Choose the day the key expires, or leave it empty.") from None
-    if is_live() and new["sender_email"].lower() != load_config()["sender_email"].lower():
-        raise UserError("Go back to test mode before you change the mailbox.")
-    save_state("settings", load_state("settings", {}) | new)
+    save_state("settings", load_state("settings", {}) | new)  # with another mailbox, mails wait until that one is connected
     return {}
 
 

@@ -142,7 +142,7 @@ async function show(page) {
   if (S.page === 'settings' && page !== 'settings') { if (!mayLeaveSettings()) return; E.typed = false; }
   S.page = page;
   for (const p in PAGES) { $(p).hidden = p !== page; $('tab-' + p).setAttribute('aria-current', p === page ? 'page' : 'false'); }
-  if (page === 'mail' && !S.typed) await loadPeople();  // the list may have been changed on People
+  if ((page === 'mail' && !S.typed) || (page === 'today' && !S.people.length)) await loadPeople();  // the list may have been changed on People
   await refresh();
 }
 for (const p in PAGES) $('tab-' + p).onclick = () => run(null, () => show(p));
@@ -450,7 +450,10 @@ function drawDay() {
     b.onclick = () => { if (mayLeave()) { openWish(r); drawDay(); if (matchMedia('(max-width:800px)').matches) $('wish').scrollIntoView(); } };
     return b;
   }));
-  if (!W.rows.length) $('day-list').append(el('p', $('day').value > $('day').max || $('day').value < $('day').min ? 'The website only knows the next 90 days.' : $('day').value === localDate() ? 'No wishes today.' : 'No wishes on this day.', 'soft'));
+  if (!S.people.length) {
+    const b = el('button', 'Add employees', 'main'), p = el('p', 'Your employee list is still empty. Once it is filled, birthdays and work anniversaries show up here and go out by themselves.');
+    b.type = 'button'; b.onclick = () => run(null, () => show('staff')); p.append(el('br'), el('br'), b); $('day-list').append(p);
+  } else if (!W.rows.length) $('day-list').append(el('p', $('day').value > $('day').max || $('day').value < $('day').min ? 'The website only knows the next 90 days.' : $('day').value === localDate() ? 'No wishes today.' : 'No wishes on this day.', 'soft'));
   $('wish').hidden = !w;
   if (!w) return;
   const open = canSend(w), scheduled = w.status === 'scheduled', change = open || scheduled;

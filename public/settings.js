@@ -8,14 +8,14 @@ $('settings').innerHTML = `
       <p id="e-mailbox" role="status"></p>
       <div class="field"><label for="e-sender">Send mails from this mailbox</label><input type="email" id="e-sender" required></div>
       <div class="field"><label for="e-name">Name under each mail</label><input type="text" id="e-name" maxlength="100" placeholder="HR Team" required></div>
-      <div class="field"><label for="e-test">Test address</label><input type="email" id="e-test" required>
+      <div class="field" id="e-test-box" hidden><label for="e-test">Test address</label><input type="email" id="e-test" required>
         <small>In test mode every mail goes here, not to the employees.</small></div>
       <div class="field"><label for="e-expires">Last day of the app's key for Microsoft</label><input type="date" id="e-expires">
         <small>IT chooses this day when they make the key. You get a warning 30 days before it.</small></div>
       <div class="bar"><button class="main" id="e-save">Save</button><button type="button" id="e-connect"></button></div>
     </form>
     <div>
-      <div class="panel gap">
+      <div class="panel gap" id="v-box" hidden>
         <h3 class="top">Who gets the mails</h3>
         <p id="v-now"></p>
         <button type="button" id="v-open"></button>
@@ -55,6 +55,7 @@ async function loadSettings() {
   $('a-on').checked = found.auto.on; $('a-time').value = found.auto.time;
   $('v-now').textContent = found.live ? `Live: every mail goes to the employee's own address.` : `Test mode: every mail goes to ${found.receiver_email || 'the test address'}, not to the employees.`;
   $('v-open').textContent = found.live ? 'Back to test mode' : 'Send to the employees…'; $('v-panel').hidden = true; $('v-open').hidden = false;
+  $('e-test-box').hidden = $('v-box').hidden = found.live;  // nothing about testing once mails go to the employees
   $('f-rows').replaceChildren(); found.festivals.forEach(addFestival);
 }
 const mayLeaveSettings = () => !E.typed || confirm('Leave Settings without saving your changes?');
