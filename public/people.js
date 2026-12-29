@@ -1,5 +1,5 @@
 'use strict';
-/* The People page. The website and the laptop's own page both use this file, and both have $, el, run, toast and api. */
+/* The People page. */
 $('staff').innerHTML = `
   <div class="bar title"><h2 id="s-title">People</h2>
     <button type="button" class="main push" id="s-add">Add employee</button><button type="button" id="s-import">Import from Excel</button>

@@ -2,7 +2,7 @@
 const $ = id => document.getElementById(id);
 const { url, key } = window.HR_WISHES;
 const STORE = 'hr-wishes-login';
-const S = { login: null, people: [], laptopOn: false, auto: '', page: 'today',
+const S = { login: null, people: [], owner: false, on: false, auto: '', page: 'today',
   editing: null, typed: false, ready: '' };  // the form on New mail: the scheduled mail that is being changed, whether someone typed something, and the ready-made text
 
 /* ---------- small helpers ---------- */
@@ -66,12 +66,18 @@ async function token() {
   return S.login.access;
 }
 function loggedOut(text = 'Please log in again.') {
-  forgetLogin(); S.login = null; clearStaff(); showLogin(text);
+  forgetLogin(); S.login = null; clearStaff(); clearSettings(); showLogin(text);
   return Object.assign(new Error(text), { loggedOut: true });
 }
 async function data(path, method = 'GET', body) {
   try { return await ask('/rest/v1/' + path, method, body, await token()); }
   catch (e) { throw e.status === 401 ? loggedOut() : e; }
+}
+
+// Wakes up the program behind the website, so nobody waits for the next full minute. Done when it has done its work.
+async function wake() {
+  try { await fetch('/api/run', { method: 'POST', headers: { Authorization: 'Bearer ' + await token() } }); } catch { /* the timer does it within a minute */ }
+  if (S.login) await loadStatus().catch(() => {});
 }
 
 /* ---------- login page ---------- */
@@ -123,25 +129,27 @@ $('password-form').onsubmit = e => { e.preventDefault(); run($('save-password'),
 const mailCC = ccPicker($('cc'), 'cc-who'), wishCC = ccPicker($('w-cc'), 'w-cc-who');
 async function enter() {
   const role = await data('rpc/my_role', 'POST', {});
-  if (role !== 'sender') throw loggedOut(role === 'laptop' ? 'This login is only for the laptop.' : 'This login has no access yet. Ask the person who runs HR Wishes.');
+  if (role !== 'sender') throw loggedOut(['laptop', 'server'].includes(role) ? 'This login is only for the program itself.' : 'This login has no access yet. Ask the person who runs HR Wishes.');
   $('who').textContent = S.login.email;
+  S.owner = await data('rpc/is_owner', 'POST', {}); $('tab-settings').hidden = !S.owner;
   await loadPeople();
   view('app');
   await show('today');
 }
 
-const PAGES = { today: loadDay, upcoming: loadUpcoming, mail: loadMails, staff: () => loadStaff(), templates: () => loadTexts() };
+const PAGES = { today: loadDay, upcoming: loadUpcoming, mail: loadMails, staff: () => loadStaff(), templates: () => loadTexts(), settings: () => loadSettings() };
 async function show(page) {
+  if (S.page === 'settings' && page !== 'settings') { if (!mayLeaveSettings()) return; E.typed = false; }
   S.page = page;
   for (const p in PAGES) { $(p).hidden = p !== page; $('tab-' + p).setAttribute('aria-current', p === page ? 'page' : 'false'); }
   if (page === 'mail' && !S.typed) await loadPeople();  // the list may have been changed on People
   await refresh();
 }
 for (const p in PAGES) $('tab-' + p).onclick = () => run(null, () => show(p));
+async function loadStatus() { drawStatus((await data('laptop?select=last_seen,test_mode,auto_at,mailbox,problem'))[0]); }
 async function refresh(byItself) {
-  const [laptop] = await data('laptop?select=last_seen,test_mode,auto_at');
-  drawLaptop(laptop);
-  if (!(byItself && ['staff', 'templates'].includes(S.page))) await PAGES[S.page]();  // those two ask the laptop, so only when someone opens them
+  await loadStatus();
+  if (!(byItself && ['staff', 'templates', 'settings'].includes(S.page))) await PAGES[S.page]();  // those are only read when someone opens them
 }
 
 async function loadPeople() {
@@ -201,7 +209,7 @@ $('ready').onchange = () => {
   else fillText(choice);
 };
 $('clear-text').onclick = () => { if (isOwnText() && !confirm('Delete the text you have changed?')) return; fillText('own'); $('subject').focus(); };
-// The festivals in the laptop's list go out to everyone by themselves, so say so before someone sends a second mail
+// The festivals on Settings go out to everyone by themselves, so say so before someone sends a second mail
 async function noteFestival() {
   $('ready-note').textContent = '';
   const name = $('kind').value === 'festival' && (readyTexts()[S.ready] || [])[0];
@@ -222,7 +230,7 @@ function drawForm() {
   $('ready-box').hidden = $('clear-text').hidden = !readyTexts().length;
   $('clear-text').disabled = !hasText();
   const marks = ['[name]', '[years]'].filter(m => ($('subject').value + $('message').value).includes(m));
-  $('marks').textContent = marks.length ? `The laptop fills in ${marks.join(' and ')} for each person.` : '';
+  $('marks').textContent = marks.length ? `${marks.join(' and ')} ${marks.length > 1 ? 'are' : 'is'} filled in for each person.` : '';
 }
 $('to').onchange = drawForm;
 $('form').oninput = () => { S.typed = true; drawForm(); };
@@ -275,30 +283,31 @@ const submit = (button, later) => run(button, async () => {
     } catch (e) { loadMails().catch(() => {}); throw e; }  // the text stays in the form
   } else await data('mails', 'POST', mail);
   $('form').reset();
-  toast(later ? (old ? 'Saved. Scheduled for ' : 'Scheduled for ') + when(mail.send_at) : S.laptopOn ? 'On its way' : 'Saved. It goes out when the laptop is on.');
+  toast(later ? (old ? 'Saved. Scheduled for ' : 'Scheduled for ') + when(mail.send_at) : S.on ? 'On its way' : 'Saved. It goes out as soon as sending works.');
+  wake().then(() => S.page === 'mail' && S.login && loadMails()).catch(() => {});
   await loadMails();
 });
 $('form').onsubmit = e => { e.preventDefault(); submit($('main-button'), !!S.editing); };
 $('other-button').onclick = () => submit($('other-button'), !S.editing);
 
-function drawLaptop(laptop) {
-  const seen = laptop && laptop.last_seen && new Date(laptop.last_seen);
-  S.laptopOn = !!seen && Date.now() - seen < 3 * 60000;
-  $('laptop').className = S.laptopOn ? 'laptop on' : 'laptop';
-  const live = laptop && laptop.test_mode === false;
-  $('laptop').textContent = S.laptopOn ? `The laptop is on. Mails go ${live ? 'to the employees' : 'out'} within a minute.`
-    : seen ? `The laptop is off (last seen ${when(seen)}). Mails wait and go out when it is on again.` : 'The laptop has not connected yet, so mails will wait.';
-  $('test-mode').hidden = !(laptop && laptop.test_mode);
-  S.auto = laptop ? laptop.auto_at : '';
+function drawStatus(now) {
+  const seen = now.last_seen && new Date(now.last_seen), works = !!seen && Date.now() - seen < 4 * 60000;
+  S.on = works && !!now.mailbox;
+  $('state').className = S.on ? 'state on' : 'state';
+  $('state').textContent = S.on ? `Sending works. Mails go ${now.test_mode ? 'out' : 'to the employees'} within a minute, from ${now.mailbox}.`
+    : works ? 'Mails are waiting.' : seen ? `Sending has stopped (last seen ${when(seen)}). Mails wait and go out when it works again.` : 'Sending is not set up yet, so mails will wait.';
+  $('problem').hidden = !now.problem; $('problem').textContent = now.problem;
+  $('test-mode').hidden = !now.test_mode;
+  S.auto = now.auto_at;
   $('auto-note').textContent = S.auto ? `Each day's wishes go out by themselves at ${clock(S.auto)}. You can change or cancel one before that.`
     : 'Automatic wishes are off, so someone has to click Send now or Schedule.';
 }
 function statusText(m) {
   const count = m.sent < m.total ? `${m.sent} of ${m.total}` : people(m.sent);
   const text = {
-    waiting: new Date(m.send_at) > new Date() ? 'Scheduled for ' + when(m.send_at) : S.laptopOn ? 'Going out now' : 'Waiting for the laptop',
+    waiting: new Date(m.send_at) > new Date() ? 'Scheduled for ' + when(m.send_at) : S.on ? 'Going out now' : 'Waiting',
     sending: `Sending (${m.sent} of ${m.total})`, sent: 'Sent to ' + count, failed: `Stopped after ${m.sent} of ${m.total}`,
-    missed: 'Not sent, the laptop was off for too long', cancelled: m.sent ? 'Cancelled after ' + count : 'Cancelled',
+    missed: 'Not sent in time', cancelled: m.sent ? 'Cancelled after ' + count : 'Cancelled',
   }[m.status];
   return m.note ? `${text}. ${m.note}` : text;
 }
@@ -313,6 +322,7 @@ async function loadMails() {
       if (question && !confirm(question)) return;
       try {
         await data('rpc/' + path, 'POST', { mail_id: m.id });
+        if (path === 'send_again') wake().then(() => S.page === 'mail' && S.login && loadMails()).catch(() => {});
         if (S.editing && S.editing.id === m.id) $('form').reset();
       } finally { await loadMails(); }
     }); };
@@ -328,16 +338,16 @@ async function loadMails() {
   if (!mails.length) $('mails').append(el('p', 'Nothing yet.', 'soft'));
 }
 
-/* ---------- People and Templates: the laptop keeps these, so each action is passed on to it ---------- */
+/* ---------- People, Templates and Settings: each action is passed on to the program behind the website ---------- */
 window.MAX_FILE_MB = 4;
 async function api(path, body = {}) {
-  if (!S.laptopOn) throw new Error('The laptop is off. This page works when it is on again.');
   const id = crypto.randomUUID(), row = 'laptop_requests?id=eq.' + id;
   $('working').hidden = false;
   try {
     await data('laptop_requests', 'POST', { id, action: path.replace('/api/', ''), body });
+    wake();
     for (const end = Date.now() + 90000; Date.now() < end;) {
-      await new Promise(done => setTimeout(done, 1000));
+      await new Promise(done => setTimeout(done, 700));
       let found = [];
       try { found = await data(row + '&select=answer'); } catch (e) { if (e.loggedOut) throw e; }  // a short break in the connection
       if (!found.length || !found[0].answer) continue;
@@ -346,8 +356,8 @@ async function api(path, body = {}) {
       return found[0].answer.data;
     }
     await data(row + '&taken=is.false', 'DELETE');
-    throw new Error((await data(row + '&select=taken')).length ? 'The laptop did not answer in time, so it is not certain that this was saved. Open the page again to check.'
-      : 'The laptop did not answer, so nothing was changed. Try again in a minute.');
+    throw new Error((await data(row + '&select=taken')).length ? 'This took too long, so it is not certain that it was saved. Open the page again to check.'
+      : 'There was no answer, so nothing was changed. Try again in a minute.');
   } finally { $('working').hidden = true; }
 }
 
@@ -360,17 +370,17 @@ const label = s => s === 'anniversary' ? 'Work anniversary' : s[0].toUpperCase()
 const isPast = at => new Date(at) <= new Date();
 const canSend = w => ['ready', 'cancelled', 'failed'].includes(w.status);
 
-// A wish as it will be once the laptop has done what someone asked for
+// A wish as it will be once the program has done what someone asked for
 function expected(w) {
   if (!w.request) return w;
   const { action, ...asked } = w.request;  // asked: subject, message, cc and send_at, if there are any
   return { ...w, note: '', ...asked, pending: true, status: { schedule: 'scheduled', send: 'scheduled', skip: 'skipped', cancel: 'cancelled', unskip: 'ready' }[action] };
 }
 function wishStatus(w) {
-  if (w.status === 'scheduled' && isPast(w.send_at)) return S.laptopOn ? 'Going out now' : 'Waiting for the laptop';
-  const text = { ready: S.auto && w.day >= localDate() ? 'Automatic at ' + clock(S.auto) : 'Ready', scheduled: 'Scheduled for ' + when(w.send_at),
+  if (w.status === 'scheduled' && isPast(w.send_at)) return S.on ? 'Going out now' : 'Waiting';
+  const text = { ready: S.auto && w.day > localDate() ? 'Automatic at ' + clock(S.auto) : 'Ready', scheduled: 'Scheduled for ' + when(w.send_at),
     sent: 'Sent ' + when(w.send_at), cancelled: 'Cancelled', skipped: 'Skipped', failed: 'Not sent' }[w.status];
-  return text + (!w.pending ? '' : S.laptopOn ? ' (saving)' : ', once the laptop is on');
+  return text + (w.pending ? ' (saving)' : '');
 }
 const statusCell = (tag, w) => el(tag, wishStatus(w), 'status ' + w.status);
 
@@ -387,7 +397,7 @@ async function loadDay() {
   if (!(same && W.typed)) openWish(same || rows.find(canSend) || rows[0]);  // never while someone is typing
   drawDay();
   clearTimeout(W.timer);
-  if (S.laptopOn && rows.some(w => w.pending || (w.status === 'scheduled' && isPast(w.send_at))))
+  if (rows.some(w => w.pending || (S.on && w.status === 'scheduled' && isPast(w.send_at))))
     W.timer = setTimeout(() => { if (S.login && S.page === 'today') loadDay().catch(() => {}); }, 3000);
 }
 function openWish(w) {
@@ -429,7 +439,7 @@ function drawDay() {
   $('w-status').className = 'status ' + w.status;
   $('w-status').textContent = [wishStatus(w), !change && w.cc.length && 'CC: ' + ccText(w.cc, S.people), w.note, w.changed_by && 'Last changed on the website by ' + w.changed_by].filter(Boolean).join('. ');
   $('w-subject').readOnly = $('w-message').readOnly = !change;
-  $('w-marks').textContent = (w.subject + w.message).includes('[years]') ? 'The laptop fills in [years].' : (w.subject + w.message).includes('[name]') ? 'The laptop fills in [name].' : '';
+  $('w-marks').textContent = (w.subject + w.message).includes('[years]') ? '[years] is filled in for you.' : (w.subject + w.message).includes('[name]') ? '[name] is filled in for each person.' : '';
   $('w-cc').hidden = !change || w.key.endsWith('|*');  // a festival mail goes to everyone already
   $('w-send').hidden = $('w-clear').hidden = !change; $('w-save').hidden = $('w-at-box').hidden = !change;
   $('w-save').textContent = scheduled ? 'Save changes' : 'Schedule';
@@ -456,7 +466,7 @@ function wishTime() {
   if (at >= last) throw new Error(`Choose a day that is at most ${MOVE} days after the day itself.`);
   return at.toISOString();
 }
-async function askLaptop(wishes, action, at, done) {
+async function askFor(wishes, action, at, done) {
   try {
     for (const w of wishes) {
       const [subject, message, cc] = w.key === W.current.key ? [$('w-subject').value.trim(), $('w-message').value.trim(), wishCC.get()] : [w.subject, w.message, w.cc];
@@ -464,30 +474,31 @@ async function askLaptop(wishes, action, at, done) {
       await data('rpc/request_wish', 'POST', { wish_key: w.key, last_request: w.request_id, action, new_subject: subject, new_message: message, new_send_at: at || null, new_cc: cc });
     }
     W.typed = false;
-    toast(S.laptopOn ? done : 'Saved. The laptop does it when it is on again.');
+    wake().then(() => S.page === 'today' && S.login && loadDay()).catch(() => {});
+    toast(action === 'send' && !S.on ? 'Saved. It goes out as soon as sending works.' : done);
   } finally { await loadDay().catch(() => {}); }  // what was typed stays in the form if it did not work
 }
 $('w-save').onclick = e => run(e.target, async () => {
   const w = W.current, at = wishTime(); wishCC.check([w.key]);
-  await askLaptop([w], 'schedule', at, (w.status === 'scheduled' ? 'Saved. Scheduled for ' : 'Scheduled for ') + when(at));
+  await askFor([w], 'schedule', at, (w.status === 'scheduled' ? 'Saved. Scheduled for ' : 'Scheduled for ') + when(at));
 });
 $('w-send').onclick = e => run(e.target, async () => {
   const w = W.current; wishCC.check([w.key]);
   const who = w.name + ccQuestion(wishCC.get(), S.people, [w.key.split('|').pop()]);
   if (!confirm(w.day > localDate() ? `This wish is for ${dayName(w.day, { day: 'numeric', month: 'long' })}. Send it today anyway? ${who}` : `Send this wish now? ${who}`)) return;
-  await askLaptop([w], 'send', null, 'On its way');
+  await askFor([w], 'send', null, 'On its way');
 });
 $('w-skip').onclick = e => run(e.target, async () => {
   const w = W.current, action = { skipped: 'unskip', scheduled: 'cancel' }[w.status] || 'skip';
   if (!mayLeave()) return;
-  await askLaptop([w], action, null, { skip: 'Skipped', unskip: 'No longer skipped', cancel: 'Cancelled. It will not go out.' }[action]);
+  await askFor([w], action, null, { skip: 'Skipped', unskip: 'No longer skipped', cancel: 'Cancelled. It will not go out.' }[action]);
 });
 $('send-all').onclick = e => run(e.target, async () => {
   const ready = W.rows.filter(w => w.status === 'ready'), later = $('day').value > localDate();
   const at = !later ? null : W.current.status === 'ready' ? wishTime() : new Date(`${W.day}T${S.auto || '09:00'}`);  // not the day another wish was moved to
   if (W.current.status === 'ready') wishCC.check([W.current.key]);
   if (!confirm(later ? `Schedule ${ready.length} wishes for ${when(at)}?` : `Send ${ready.length} wishes now?`)) return;
-  await askLaptop(ready, later ? 'schedule' : 'send', at, later ? 'Scheduled for ' + when(at) : 'On their way');
+  await askFor(ready, later ? 'schedule' : 'send', at, later ? 'Scheduled for ' + when(at) : 'On their way');
 });
 
 async function loadUpcoming() {
@@ -505,4 +516,5 @@ async function loadUpcoming() {
   }));
   if (!rows.length) { const tr = el('tr'), td = el('td', 'Nothing coming up.', 'soft'); td.colSpan = 6; tr.append(td); $('upcoming-rows').append(tr); }
 }
+window.onbeforeunload = e => { if (S.typed || W.typed || T.typed || E.typed) e.preventDefault(); };
 setInterval(() => { if (!$('app').hidden && !document.hidden) refresh(true).catch(() => {}); }, 15000);

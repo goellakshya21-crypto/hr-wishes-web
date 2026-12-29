@@ -1,6 +1,6 @@
 'use strict';
-/* Who gets a copy (CC). The same on the website and on the laptop.
-   A choice is a list of "all", "dept:Sales" and "id:E001". The laptop looks up who that is when the mail goes out. */
+/* Who gets a copy (CC). The website and the program behind it use the same list.
+   A choice is a list of "all", "dept:Sales" and "id:E001". Who that is gets looked up when the mail goes out. */
 const CC_MOST_TO = 10;  // people in Send to, because everyone in CC gets a copy of each person's mail
 
 const ccPeople = (cc, people, but = []) => people.filter(p => !but.includes(p.employee_id)

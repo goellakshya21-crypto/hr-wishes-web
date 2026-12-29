@@ -5,5 +5,5 @@
   S.login = readLogin();
   if (!S.login) return showLogin();
   $('email').value = S.login.email;
-  try { await enter(); } catch (e) { if (!e.loggedOut) showLogin(e.message); }
+  try { await enter(); await backFromMicrosoft(); } catch (e) { if (!e.loggedOut) showLogin(e.message); }
 })();

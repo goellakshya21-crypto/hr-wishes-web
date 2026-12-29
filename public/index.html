@@ -10,7 +10,7 @@
 
 <main id="setup" class="login" hidden>
   <h1>HR Wishes</h1>
-  <p>This page is not connected to its database yet. Run "Connect to website" on the laptop, then upload the files again.</p>
+  <p>This page is not connected to its database yet. Fill in config.js and upload the files again.</p>
 </main>
 
 <main id="login" class="login" hidden>
@@ -33,13 +33,14 @@
   <div class="notice" id="test-mode" hidden>Test mode: every mail goes to the test address, not to employees.</div>
   <header>
     <h1>HR Wishes</h1>
-    <nav aria-label="Pages"><button type="button" id="tab-today">Today</button><button type="button" id="tab-upcoming">Upcoming</button><button type="button" id="tab-mail">New mail</button><button type="button" id="tab-staff">People</button><button type="button" id="tab-templates">Templates</button></nav>
+    <nav aria-label="Pages"><button type="button" id="tab-today">Today</button><button type="button" id="tab-upcoming">Upcoming</button><button type="button" id="tab-mail">New mail</button><button type="button" id="tab-staff">People</button><button type="button" id="tab-templates">Templates</button><button type="button" id="tab-settings" hidden>Settings</button></nav>
     <div class="account"><span class="soft" id="who"></span>
       <button id="show-password">Change password</button><button id="log-out">Log out</button></div>
   </header>
   <main>
-    <p class="laptop" id="laptop" role="status"></p>
-    <p class="working" id="working" role="status" hidden>Asking the laptop…</p>
+    <p class="state" id="state" role="status"></p>
+    <p class="problems" id="problem" role="status" hidden></p>
+    <p class="working" id="working" role="status" hidden>One moment…</p>
 
     <form class="panel" id="password-form" hidden>
       <h2>Change password</h2>
@@ -110,6 +111,7 @@
 
     <section id="staff" hidden></section>
     <section id="templates" hidden></section>
+    <section id="settings" hidden></section>
   </main>
 </div>
 
@@ -120,6 +122,7 @@
 <script src="app.js"></script>
 <script src="people.js"></script>
 <script src="templates.js"></script>
+<script src="settings.js"></script>
 <script src="start.js"></script>
 </body>
 </html>

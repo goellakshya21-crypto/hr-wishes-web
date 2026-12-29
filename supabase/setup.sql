@@ -6,10 +6,15 @@
 -- Who may use the website. A login that is not in here can see and do nothing.
 create table if not exists public.members (
   user_id uuid primary key references auth.users (id) on delete cascade,
-  role text not null check (role in ('sender', 'laptop'))
+  role text not null
 );
+alter table public.members add column if not exists owner boolean not null default false;  -- may open Settings: the mailbox and test mode
+alter table public.members drop constraint if exists members_role_check;
+alter table public.members add constraint members_role_check check (role in ('sender', 'laptop', 'server'));
 
--- Filled by the laptop, for choosing who gets a mail. No email addresses and no birthdays.
+-- "The program" below is what sends the mails: the online one (api/ and engine/), or the older one on a laptop. See engine.
+
+-- Filled by the program, for choosing who gets a mail. No email addresses and no birthdays.
 create table if not exists public.people (
   employee_id text primary key,
   name text not null,
@@ -30,14 +35,14 @@ create table if not exists public.mails (
   sent int not null default 0,
   total int not null default 0,
   note text not null default '',
-  taken_by text not null default ''  -- the laptop that is sending it, so a second one never sends it too
+  taken_by text not null default ''  -- which program is sending it, so a second one never sends it too
 );
 alter table public.mails
   add column if not exists kind text not null default 'message',
   add column if not exists edited_at timestamptz,
   add column if not exists edited_by_email text not null default '',
   add column if not exists cc text[] not null default '{}';  -- who gets a copy: 'all', 'dept:Sales' or 'id:E001'
--- A birthday or anniversary wish may be left empty; the laptop then uses the standard text.
+-- A birthday or anniversary wish may be left empty; the program then uses the standard text.
 alter table public.mails
   drop constraint if exists mails_kind_check, drop constraint if exists mails_subject_check, drop constraint if exists mails_message_check,
   drop constraint if exists mails_cc_check;
@@ -48,7 +53,7 @@ alter table public.mails
   add constraint mails_cc_check check (cardinality(cc) <= 500);
 create index if not exists mails_open on public.mails (send_at) where status in ('waiting', 'sending');
 
--- Today and Upcoming, filled by the laptop. A festival is one line for everyone. The laptop takes out birth years, email
+-- Today and Upcoming, filled by the program. A festival is one line for everyone. It takes out birth years, email
 -- addresses and the number of years at the company; the text says [years] instead.
 create table if not exists public.wishes (
   key text primary key,
@@ -61,15 +66,15 @@ create table if not exists public.wishes (
   status text not null default 'ready' check (status in ('ready', 'cancelled', 'scheduled', 'sent', 'skipped', 'failed')),
   send_at timestamptz,
   note text not null default '',
-  request jsonb,  -- what someone asked for on the website; the laptop does it and clears this
+  request jsonb,  -- what someone asked for on the website; the program does it and clears this
   request_id uuid,  -- stays, so nobody overwrites a change they have not seen
   changed_by text not null default ''
 );
 alter table public.wishes add column if not exists cc text[] not null default '{}';
 create index if not exists wishes_day on public.wishes (day);
 
--- What someone asks for on the People and Templates pages, and the laptop's answer. The employee list itself stays on the
--- laptop. What is asked is cleared as soon as the laptop has it, and the page deletes the row when it has the answer.
+-- What someone asks for on the People, Templates and Settings pages, and the program's answer. What is asked is cleared as
+-- soon as the program has it, and the page deletes the row when it has the answer.
 create table if not exists public.laptop_requests (
   id uuid primary key default gen_random_uuid(),
   created_at timestamptz not null default now(),
@@ -80,20 +85,73 @@ create table if not exists public.laptop_requests (
   answer jsonb
 );
 
--- One row: when the laptop was last connected.
+-- One row, what the website shows about the program: when it last worked, and what is wrong.
 create table if not exists public.laptop (
   id int primary key default 1 check (id = 1),
   last_seen timestamptz,
   test_mode boolean not null default true
 );
 alter table public.laptop add column if not exists auto_at text not null default '';  -- when wishes go out by themselves
+alter table public.laptop
+  add column if not exists mailbox text not null default '',  -- the address mails are sent from
+  add column if not exists problem text not null default '';
 insert into public.laptop (id) values (1) on conflict (id) do nothing;
+
+-- One row, about the online program. Only one run works at a time: it holds "run" until "until".
+create table if not exists public.engine (
+  id int primary key default 1 check (id = 1),
+  is_on boolean not null default false,  -- false: the laptop sends. true: the online program sends. Never both.
+  run uuid,
+  until timestamptz,
+  next_at timestamptz not null default now()  -- when there is something to do again
+);
+insert into public.engine (id) values (1) on conflict (id) do nothing;
+
+-- What the online program keeps: the employee list, the texts, the settings, and what was sent. Nobody can read this directly.
+create table if not exists public.files (
+  name text primary key,
+  content text not null,
+  changed_at timestamptz not null default now()
+);
+
+-- What was sent long ago.
+create table if not exists public.history (
+  id bigint generated always as identity primary key,
+  saved_at timestamptz not null default now(),
+  what text not null,
+  content jsonb not null
+);
+
+-- Someone is on Microsoft's page to connect the mailbox. Each can be used once, within 10 minutes.
+create table if not exists public.sign_ins (
+  state text primary key,
+  verifier text not null,
+  created_at timestamptz not null default now()
+);
+
+-- The key the database shows when it wakes up the program. The sign-in of the mailbox is kept in the vault too.
+do $$ begin
+  if not exists (select from vault.secrets where name = 'hr_wishes_run_key') then
+    perform vault.create_secret(replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', ''), 'hr_wishes_run_key');
+  end if;
+end $$;
 
 -- ---------- functions ----------
 
 create or replace function public.my_role() returns text
 language sql stable security definer set search_path = '' as $$
   select role from public.members where user_id = (select auth.uid())
+$$;
+
+create or replace function public.is_owner() returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (select from public.members where user_id = (select auth.uid()) and role = 'sender' and owner)
+$$;
+
+-- Whether this is the login of the program that sends at the moment. The other one can do nothing.
+create or replace function public.is_program() returns boolean
+language sql stable security definer set search_path = '' as $$
+  select coalesce(public.my_role() = case when (select is_on from public.engine where id = 1) then 'server' else 'laptop' end, false)
 $$;
 
 -- The website only chooses who, what and when. Everything else is filled in here, so it cannot be faked.
@@ -204,19 +262,19 @@ drop function if exists public.laptop_seen(boolean);  -- the older one, which di
 create or replace function public.laptop_seen(is_test boolean, auto_time text default '') returns void
 language plpgsql security definer set search_path = '' as $$
 begin
-  if public.my_role() is distinct from 'laptop' then
+  if not public.is_program() then
     raise exception 'You do not have access.';
   end if;
   update public.laptop set last_seen = now(), test_mode = is_test, auto_at = auto_time where id = 1;
 end $$;
 
--- Gives the laptop the next request. Something asked for more than 2 minutes ago is not done any more: whoever asked has given up.
+-- Gives the program the next request. Something asked for more than 2 minutes ago is not done any more: whoever asked has given up.
 create or replace function public.next_request() returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare
   found_one public.laptop_requests;
 begin
-  if public.my_role() is distinct from 'laptop' then
+  if not public.is_program() then
     raise exception 'You do not have access.';
   end if;
   delete from public.laptop_requests where created_at < now() - interval '15 minutes';
@@ -226,22 +284,187 @@ begin
     return null;
   end if;
   update public.laptop_requests set taken = true, body = '{}' where id = found_one.id;
-  return jsonb_build_object('id', found_one.id, 'action', found_one.action, 'body', found_one.body);
+  return jsonb_build_object('id', found_one.id, 'action', found_one.action, 'body', found_one.body,
+    'by', coalesce((select email from auth.users where id = found_one.created_by), ''));
 end $$;
 
 create or replace function public.answer_request(request_id uuid, new_answer jsonb) returns void
 language plpgsql security definer set search_path = '' as $$
 begin
-  if public.my_role() is distinct from 'laptop' then
+  if not public.is_program() then
     raise exception 'You do not have access.';
   end if;
   update public.laptop_requests set answer = new_answer where id = request_id and taken;
 end $$;
 
+-- ---------- functions for the online program ----------
+
+-- Asked every minute by the timer (timer.sql), so that the program only starts when there is something to do.
+create or replace function public.has_work() returns boolean
+language plpgsql security definer set search_path = '' as $$
+declare
+  e public.engine;
+begin
+  delete from public.laptop_requests where created_at < now() - interval '15 minutes';
+  delete from public.sign_ins where created_at < now() - interval '10 minutes';
+  select * into e from public.engine where id = 1;
+  if not e.is_on then
+    return false;
+  end if;
+  if e.run is not null then
+    return e.until < now();  -- still working, or stopped half way
+  end if;
+  if e.next_at <= now() or exists (select from public.mails where status = 'waiting' and send_at <= now())
+    or exists (select from public.wishes where request is not null)
+    or exists (select from public.laptop_requests where not taken and created_at > now() - interval '2 minutes') then
+    return true;
+  end if;
+  update public.laptop set last_seen = now() where id = 1;  -- all is well, there is just nothing to do
+  return false;
+end $$;
+
+create or replace function public.may_run(given text) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select coalesce(given = (select decrypted_secret from vault.decrypted_secrets where name = 'hr_wishes_run_key'), false)
+$$;
+
+-- Starts a run and gives it the files. The backups of the employee list are only named, because they are rarely needed.
+create or replace function public.start_run(run_id uuid) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+  e public.engine;
+begin
+  if public.my_role() is distinct from 'server' then
+    raise exception 'You do not have access.';
+  end if;
+  select * into e from public.engine where id = 1 for update;
+  if not e.is_on then
+    return '{"state": "off"}';
+  end if;
+  if e.run is distinct from run_id and e.until > clock_timestamp() then
+    return '{"state": "busy"}';
+  end if;
+  if not public.has_work() and e.run is null then
+    return '{"state": "idle"}';
+  end if;
+  update public.engine set run = run_id, until = clock_timestamp() + interval '3 minutes' where id = 1;
+  return jsonb_build_object('state', 'run',
+    'files', (select coalesce(jsonb_object_agg(name, content), '{}') from public.files where name not like '%/backups/%'),
+    'backups', (select coalesce(jsonb_agg(name order by name), '[]') from public.files where name like '%/backups/%'));
+end $$;
+
+-- Saved before each mail goes out. A run that took too long and was replaced by another one is stopped here.
+create or replace function public.still_my_run(run_id uuid) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  update public.engine set until = clock_timestamp() + interval '3 minutes'
+    where id = 1 and is_on and run = run_id and public.my_role() = 'server';
+  if not found then
+    raise exception 'This run has ended.' using errcode = 'HR001';
+  end if;
+end $$;
+
+create or replace function public.save_files(run_id uuid, changed jsonb, gone text[]) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  perform public.still_my_run(run_id);
+  insert into public.files (name, content) select key, value from jsonb_each_text(changed)
+    on conflict (name) do update set content = excluded.content, changed_at = now();
+  delete from public.files where name = any(gone);
+end $$;
+
+-- Moves what was sent long ago out of the files, in one step.
+create or replace function public.keep_history(run_id uuid, old jsonb, changed jsonb) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  perform public.save_files(run_id, changed, '{}');
+  insert into public.history (what, content) select key, value from jsonb_each(old);
+end $$;
+
+create or replace function public.end_run(run_id uuid, next_run timestamptz, new_problem text default null) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  update public.engine set run = null, until = null, next_at = next_run
+    where id = 1 and run = run_id and public.my_role() = 'server';
+  if found and new_problem is not null then
+    update public.laptop set problem = new_problem where id = 1;
+  end if;
+end $$;
+
+create or replace function public.server_seen(is_test boolean, auto_time text, new_mailbox text, new_problem text) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if public.my_role() is distinct from 'server' or not public.is_program() then
+    raise exception 'You do not have access.';
+  end if;
+  update public.laptop set last_seen = now(), test_mode = is_test, auto_at = auto_time, mailbox = new_mailbox, problem = new_problem where id = 1;
+end $$;
+
+create or replace function public.read_file(file_name text) returns text
+language plpgsql security definer set search_path = '' as $$
+begin
+  if public.my_role() is distinct from 'server' then
+    raise exception 'You do not have access.';
+  end if;
+  return (select content from public.files where name = file_name);
+end $$;
+
+-- The sign-in of the mailbox, encrypted by the vault.
+create or replace function public.read_mailbox() returns jsonb
+language plpgsql security definer set search_path = '' as $$
+begin
+  if public.my_role() is distinct from 'server' then
+    raise exception 'You do not have access.';
+  end if;
+  return (select decrypted_secret::jsonb from vault.decrypted_secrets where name = 'hr_wishes_mailbox');
+end $$;
+
+-- last_id: the one it replaces, so a run never puts back an old sign-in. Empty when someone has just connected the mailbox.
+create or replace function public.keep_mailbox(new_mailbox jsonb, last_id text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare
+  secret uuid;
+  now_id text;
+begin
+  if public.my_role() is distinct from 'server' then
+    raise exception 'You do not have access.';
+  end if;
+  select id, decrypted_secret::jsonb ->> 'id' into secret, now_id from vault.decrypted_secrets where name = 'hr_wishes_mailbox';
+  if secret is null then
+    perform vault.create_secret(new_mailbox::text, 'hr_wishes_mailbox');
+  elsif last_id is null or last_id = now_id then
+    perform vault.update_secret(secret, new_mailbox::text);
+  end if;
+  if last_id is null then
+    update public.engine set next_at = now() where id = 1;  -- mails may be waiting for it
+  end if;
+end $$;
+
+create or replace function public.start_sign_in(new_state text, new_verifier text) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if public.my_role() is distinct from 'server' then
+    raise exception 'You do not have access.';
+  end if;
+  insert into public.sign_ins (state, verifier) values (new_state, new_verifier);
+end $$;
+
+create or replace function public.finish_sign_in(old_state text) returns text
+language plpgsql security definer set search_path = '' as $$
+declare
+  found_one public.sign_ins;
+begin
+  if public.my_role() is distinct from 'server' then
+    raise exception 'You do not have access.';
+  end if;
+  delete from public.sign_ins where state = old_state returning * into found_one;
+  return case when found_one.created_at > now() - interval '10 minutes' then found_one.verifier end;
+end $$;
+
 -- ---------- who may do what ----------
 
-revoke all on public.members, public.people, public.mails, public.wishes, public.laptop, public.laptop_requests
-  from anon, authenticated;
+revoke all on public.members, public.people, public.mails, public.wishes, public.laptop, public.laptop_requests,
+  public.engine, public.files, public.history, public.sign_ins from anon, authenticated;
 grant select, insert, update, delete on public.people to authenticated;
 grant select, insert, update, delete on public.wishes to authenticated;
 grant select on public.mails to authenticated;
@@ -253,12 +476,18 @@ grant insert (id, action, body) on public.laptop_requests to authenticated;
 
 revoke all on function public.my_role(), public.new_mail(), public.cancel_mail(uuid), public.send_again(uuid),
   public.laptop_seen(boolean, text), public.edit_mail(uuid, timestamptz, text, text[], text, text, timestamptz, text[]),
-  public.request_wish(text, uuid, text, text, text, timestamptz, text[]), public.next_request(), public.answer_request(uuid, jsonb)
-  from public, anon, authenticated;
+  public.request_wish(text, uuid, text, text, text, timestamptz, text[]), public.next_request(), public.answer_request(uuid, jsonb),
+  public.is_owner(), public.is_program(), public.start_run(uuid), public.save_files(uuid, jsonb, text[]), public.keep_history(uuid, jsonb, jsonb),
+  public.end_run(uuid, timestamptz, text), public.server_seen(boolean, text, text, text), public.read_file(text), public.read_mailbox(),
+  public.keep_mailbox(jsonb, text), public.start_sign_in(text, text), public.finish_sign_in(text),
+  public.has_work(), public.may_run(text), public.still_my_run(uuid) from public, anon, authenticated;
 grant execute on function public.my_role(), public.cancel_mail(uuid), public.send_again(uuid),
   public.laptop_seen(boolean, text), public.edit_mail(uuid, timestamptz, text, text[], text, text, timestamptz, text[]),
-  public.request_wish(text, uuid, text, text, text, timestamptz, text[]), public.next_request(), public.answer_request(uuid, jsonb)
-  to authenticated;
+  public.request_wish(text, uuid, text, text, text, timestamptz, text[]), public.next_request(), public.answer_request(uuid, jsonb),
+  public.is_owner(), public.is_program(), public.start_run(uuid), public.save_files(uuid, jsonb, text[]), public.keep_history(uuid, jsonb, jsonb),
+  public.end_run(uuid, timestamptz, text), public.server_seen(boolean, text, text, text), public.read_file(text), public.read_mailbox(),
+  public.keep_mailbox(jsonb, text), public.start_sign_in(text, text), public.finish_sign_in(text) to authenticated;
+grant execute on function public.may_run(text) to anon, authenticated;
 
 alter table public.members enable row level security;
 alter table public.people enable row level security;
@@ -266,36 +495,41 @@ alter table public.mails enable row level security;
 alter table public.wishes enable row level security;
 alter table public.laptop enable row level security;
 alter table public.laptop_requests enable row level security;
+alter table public.engine enable row level security;
+alter table public.files enable row level security;
+alter table public.history enable row level security;
+alter table public.sign_ins enable row level security;
 
 drop policy if exists "members read people" on public.people;
 create policy "members read people" on public.people for select to authenticated
-  using ((select public.my_role()) in ('sender', 'laptop'));
+  using (((select public.my_role()) = 'sender' or (select public.is_program())));
 drop policy if exists "laptop fills people" on public.people;
 create policy "laptop fills people" on public.people for all to authenticated
-  using ((select public.my_role()) = 'laptop') with check ((select public.my_role()) = 'laptop');
+  using ((select public.is_program())) with check ((select public.is_program()));
 
 drop policy if exists "members read wishes" on public.wishes;
 create policy "members read wishes" on public.wishes for select to authenticated
-  using ((select public.my_role()) in ('sender', 'laptop'));
+  using (((select public.my_role()) = 'sender' or (select public.is_program())));
 drop policy if exists "laptop fills wishes" on public.wishes;
 create policy "laptop fills wishes" on public.wishes for all to authenticated
-  using ((select public.my_role()) = 'laptop') with check ((select public.my_role()) = 'laptop');
+  using ((select public.is_program())) with check ((select public.is_program()));
 
 drop policy if exists "members read mails" on public.mails;
 create policy "members read mails" on public.mails for select to authenticated
-  using ((select public.my_role()) in ('sender', 'laptop'));
+  using (((select public.my_role()) = 'sender' or (select public.is_program())));
 drop policy if exists "senders write mails" on public.mails;
 create policy "senders write mails" on public.mails for insert to authenticated
   with check ((select public.my_role()) = 'sender');
 drop policy if exists "laptop reports on mails" on public.mails;
 create policy "laptop reports on mails" on public.mails for update to authenticated
-  using ((select public.my_role()) = 'laptop') with check ((select public.my_role()) = 'laptop');
+  using ((select public.is_program())) with check ((select public.is_program()));
 
 drop policy if exists "members see the laptop" on public.laptop;
 create policy "members see the laptop" on public.laptop for select to authenticated
-  using ((select public.my_role()) in ('sender', 'laptop'));
+  using (((select public.my_role()) = 'sender' or (select public.is_program())));
 
 drop policy if exists "senders use their own requests" on public.laptop_requests;
 create policy "senders use their own requests" on public.laptop_requests for all to authenticated
   using ((select public.my_role()) = 'sender' and created_by = (select auth.uid()))
-  with check ((select public.my_role()) = 'sender' and created_by = (select auth.uid()));
+  with check ((select public.my_role()) = 'sender' and created_by = (select auth.uid())
+    and (action not like 'settings%' or (select public.is_owner())));

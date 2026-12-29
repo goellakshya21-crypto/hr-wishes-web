@@ -1,5 +1,5 @@
 'use strict';
-/* The Templates page: the texts of the mails that go out by themselves. Used by the website and by the laptop's own page. */
+/* The Templates page: the texts of the mails that go out by themselves. */
 $('templates').innerHTML = `
   <div class="bar title"><h2>Automatic templates</h2></div>
   <p class="soft">These texts are used for the mails that go out by themselves. Wishes that are already scheduled keep the text they have.</p>

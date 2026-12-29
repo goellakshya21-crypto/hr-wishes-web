@@ -1,4 +1,4 @@
-// The ready-made texts on New mail: [name in the list, subject, message]. The laptop fills in [name] and [years].
+// The ready-made texts on New mail: [name in the list, subject, message]. [name] and [years] are filled in for each person.
 window.READY_TEXTS = {
   "birthday": [
     ["Warm wishes", "Happy Birthday, [name]!", "Wishing you a very happy birthday! We hope your day is full of good company and the year ahead is a great one."],

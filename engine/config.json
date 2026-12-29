@@ -1,0 +1,30 @@
+{
+  "sender_email": "",
+  "receiver_email": "",
+  "sender_name": "",
+  "key_expires": "",
+  "data_file": "data/employees.csv",
+  "catch_up_days": 3,
+  "occasions": {
+    "birthday": {
+      "date_column": "date_of_birth",
+      "greeting": "Happy Birthday",
+      "messages": "templates/birthday_messages.txt",
+      "template": "templates/wish.html",
+      "image": "images/birthday"
+    },
+    "anniversary": {
+      "date_column": "joining_date",
+      "count_years": true,
+      "greeting": "Happy Work Anniversary",
+      "messages": "templates/anniversary_messages.txt",
+      "template": "templates/wish.html",
+      "image": "images/anniversary"
+    },
+    "festival": {
+      "everyone_file": "data/festivals.csv",
+      "template": "templates/wish.html",
+      "image": "images/festival"
+    }
+  }
+}

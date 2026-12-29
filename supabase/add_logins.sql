@@ -11,10 +11,15 @@ where lower(email) in (
 )
 on conflict (user_id) do update set role = excluded.role;
 
+-- The login of the online program itself. Its password goes into the settings of the website's hosting, nowhere else.
 insert into public.members (user_id, role)
-select id, 'laptop' from auth.users
-where lower(email) = 'your.name+laptop@your-company.com'
+select id, 'server' from auth.users
+where lower(email) = 'your.name+server@your-company.com'
 on conflict (user_id) do update set role = excluded.role;
 
+-- Who may open Settings: connect the mailbox, change the festivals and switch test mode off.
+update public.members set owner = true
+where role = 'sender' and user_id in (select id from auth.users where lower(email) in ('first.person@your-company.com'));
+
 -- Shows who has access now. To take access away, delete the person under Authentication > Users.
-select u.email, m.role from public.members m join auth.users u on u.id = m.user_id order by m.role, u.email;
+select u.email, m.role, m.owner from public.members m join auth.users u on u.id = m.user_id order by m.role, u.email;
