@@ -3,7 +3,7 @@
 $('staff').innerHTML = `
   <div class="bar title"><h2 id="s-title">People</h2>
     <button type="button" class="main push" id="s-add">Add employee</button><button type="button" id="s-import">Import from Excel</button>
-    <button type="button" id="s-dummy" hidden>Load dummy data</button><button type="button" id="s-undo" disabled>Undo last change</button></div>
+    <button type="button" id="s-undo" disabled>Undo last change</button></div>
   <div class="problems" id="s-problems" hidden></div>
 
   <form class="panel pad gap" id="s-form" hidden>
@@ -66,7 +66,7 @@ const rowOf = r => ({ row: r.row, employee_id: r.employee_id, name: r.name, emai
 async function loadStaff() {
   const found = await api('/api/staff');
   $('s-title').textContent = 'People (' + found.rows.length + ')';
-  $('s-undo').disabled = !found.can_undo; $('s-dummy').hidden = !(found.can_load_dummy && window.CAN_LOAD_DUMMY);
+  $('s-undo').disabled = !found.can_undo;
   $('s-problems').hidden = !found.problems.length;
   $('s-problems').replaceChildren(el('strong', 'Needs fixing'), ...found.problems.map(p => el('div', p)));
   $('s-rows').replaceChildren(...found.rows.map(r => {
@@ -100,10 +100,6 @@ $('s-form').onsubmit = e => { e.preventDefault(); run($('s-save'), async () => {
   for (const k in FIELD_INPUTS) person[k] = $(FIELD_INPUTS[k]).value;
   await api('/api/staff/save', { person, original: editing }); closePanels(); await loadStaff(); toast('Saved ' + person.name);
 }); };
-$('s-dummy').onclick = e => run(e.target, async () => {
-  if (!confirm('Replace the current list with made-up employees? You can undo this.')) return;
-  await api('/api/staff/dummy', {}); closePanels(); await loadStaff(); toast('Dummy data loaded');
-});
 $('s-undo').onclick = async e => {
   if (!confirm('Put back the list as it was before the last change?')) return;
   await run(e.target, async () => { await api('/api/staff/undo', {}); closePanels(); toast('Last change undone'); }); run(null, loadStaff);

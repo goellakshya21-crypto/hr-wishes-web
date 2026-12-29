@@ -108,7 +108,7 @@ $('log-out').onclick = () => run($('log-out'), async () => {
   const access = S.login && S.login.access;
   loggedOut(''); T.typed = false;
   $('form').reset(); closeWish(); $('day').value = '';
-  for (const id of ['mails', 'people', 'day-list', 'upcoming-rows']) $(id).replaceChildren();
+  for (const id of ['mails', 'people', 'day-list', 'next', 'upcoming-rows']) $(id).replaceChildren();
   if (access) await ask('/auth/v1/logout?scope=local', 'POST', {}, access).catch(() => {});
 });
 
@@ -297,7 +297,6 @@ function drawStatus(now) {
   $('state').textContent = S.on ? `Sending works. Mails go ${now.test_mode ? 'out' : 'to the employees'} within a minute, from ${now.mailbox}.`
     : works ? 'Mails are waiting.' : seen ? `Sending has stopped (last seen ${when(seen)}). Mails wait and go out when it works again.` : 'Sending is not set up yet, so mails will wait.';
   $('problem').hidden = !now.problem; $('problem').textContent = now.problem;
-  $('test-mode').hidden = !now.test_mode;
   S.auto = now.auto_at;
   $('auto-note').textContent = S.auto ? `Each day's wishes go out by themselves at ${clock(S.auto)}. You can change or cancel one before that.`
     : 'Automatic wishes are off, so someone has to click Send now or Schedule.';
@@ -311,12 +310,17 @@ function statusText(m) {
   }[m.status];
   return m.note ? `${text}. ${m.note}` : text;
 }
+// The subject as people read it: with the name when it goes to one person, and without it when it goes to more
+function subjectFor(m, names) {
+  const name = m.recipients.length === 1 && names[m.recipients[0]];
+  return name ? m.subject.replaceAll('[name]', name) : m.subject.replace(/,?\s*\[name\]/g, '').replace(/^[\s,:!-]+/, '');
+}
 async function loadMails() {
   const mails = await data('mails?select=*&order=created_at.desc&limit=100');
   const names = Object.fromEntries(S.people.map(p => [p.employee_id, p.name]));
   $('mails').replaceChildren(...mails.map(m => {
     const box = el('div', '', 'mail'), bar = el('div', '', 'bar');
-    const kind = (KINDS[m.kind] || KINDS.message)[0], title = m.subject || kind;
+    const kind = (KINDS[m.kind] || KINDS.message)[0], title = subjectFor(m, names) || kind;
     const first = m.recipients.slice(0, 3).map(id => names[id] || id).join(', ');
     const button = (text, path, question) => { const b = el('button', text); b.type = 'button'; bar.append(b); b.onclick = () => run(b, async () => {
       if (question && !confirm(question)) return;
@@ -390,15 +394,30 @@ async function loadDay() {
   $('day').min = localDate(-3); $('day').max = localDate(89);
   const from = new Date(day + 'T00:00'), to = new Date(day + 'T24:00');  // also those of another day that were moved to this one
   const rows = (await data(`wishes?select=*&or=(day.eq.${day},and(status.eq.scheduled,send_at.gte.${from.toISOString()},send_at.lt.${to.toISOString()}))&order=occasion,name,key`)).map(expected);
+  const next = !rows.length && day === localDate() ? await data(`wishes?select=*&day=gt.${day}&status=in.(ready,scheduled)&order=day,occasion,name,key&limit=5`) : [];
   if (day !== $('day').value) return;  // another day was chosen in the meantime
   W.rows = rows; W.day = day;
   $('day-title').textContent = (day === localDate() ? 'Today, ' : '') + dayName(day, { weekday: 'long', day: 'numeric', month: 'long' });
   const same = W.current && rows.find(w => w.key === W.current.key);
   if (!(same && W.typed)) openWish(same || rows.find(canSend) || rows[0]);  // never while someone is typing
-  drawDay();
+  drawDay(); drawNext(next.map(expected));
   clearTimeout(W.timer);
   if (rows.some(w => w.pending || (S.on && w.status === 'scheduled' && isPast(w.send_at))))
     W.timer = setTimeout(() => { if (S.login && S.page === 'today') loadDay().catch(() => {}); }, 3000);
+}
+// On a day without wishes the first page shows what is coming up
+function drawNext(rows) {
+  $('next').hidden = !rows.length;
+  $('next').replaceChildren(el('h3', 'Coming up'), ...rows.map(w => {
+    const b = el('button', '', 'item'), who = el('span'); b.type = 'button'; b.onclick = () => goTo(w);
+    who.append(el('strong', w.name), el('small', label(w.occasion) + (w.department ? ', ' + w.department : '')));
+    b.append(who, el('span', dayName(w.day, { weekday: 'short', day: 'numeric', month: 'short' }), 'status')); return b;
+  }));
+}
+function goTo(w) {  // opens a wish on its own day
+  if (!mayLeave()) return;
+  W.isToday = w.day === localDate(); W.typed = false; W.current = w; $('day').value = w.day; $('w-at').value = '';
+  run(null, () => show('today'));
 }
 function openWish(w) {
   const other = !w || !W.current || W.current.key !== w.key;
@@ -431,7 +450,7 @@ function drawDay() {
     b.onclick = () => { if (mayLeave()) { openWish(r); drawDay(); if (matchMedia('(max-width:800px)').matches) $('wish').scrollIntoView(); } };
     return b;
   }));
-  if (!W.rows.length) $('day-list').append(el('p', $('day').value > $('day').max || $('day').value < $('day').min ? 'The website only knows the next 90 days.' : 'No wishes on this day.', 'soft'));
+  if (!W.rows.length) $('day-list').append(el('p', $('day').value > $('day').max || $('day').value < $('day').min ? 'The website only knows the next 90 days.' : $('day').value === localDate() ? 'No wishes today.' : 'No wishes on this day.', 'soft'));
   $('wish').hidden = !w;
   if (!w) return;
   const open = canSend(w), scheduled = w.status === 'scheduled', change = open || scheduled;
@@ -510,7 +529,7 @@ async function loadUpcoming() {
   $('upcoming-rows').replaceChildren(...rows.map(expected).map(w => {
     const tr = el('tr'), last = el('td'), open = el('button', 'Open'); open.type = 'button'; last.append(open);
     open.setAttribute('aria-label', `Open ${label(w.occasion)}, ${w.name}`);
-    open.onclick = () => { if (!mayLeave()) return; W.isToday = w.day === localDate(); W.typed = false; W.current = w; $('day').value = w.day; $('w-at').value = ''; run(null, () => show('today')); };
+    open.onclick = () => goTo(w);
     tr.append(el('td', dayName(w.day, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })), el('td', label(w.occasion)), el('td', w.name), el('td', w.department || (w.key.endsWith('|*') ? 'All' : '')), statusCell('td', w), last);
     return tr;
   }));

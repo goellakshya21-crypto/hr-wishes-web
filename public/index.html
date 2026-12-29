@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>HR Wishes</title>
+<link rel="icon" href="logo.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -14,7 +15,7 @@
 </main>
 
 <main id="login" class="login" hidden>
-  <h1>HR Wishes</h1>
+  <h1 class="brand"><img src="logo.svg" alt="">HR Wishes</h1>
   <p class="soft">Log in to send or schedule a mail.</p>
   <form id="login-form" class="panel">
     <div class="field"><label for="email">Email</label>
@@ -30,9 +31,8 @@
 </main>
 
 <div id="app" hidden>
-  <div class="notice" id="test-mode" hidden>Test mode: every mail goes to the test address, not to employees.</div>
   <header>
-    <h1>HR Wishes</h1>
+    <h1 class="brand"><img src="logo.svg" alt="">HR Wishes</h1>
     <nav aria-label="Pages"><button type="button" id="tab-today">Today</button><button type="button" id="tab-upcoming">Upcoming</button><button type="button" id="tab-mail">New mail</button><button type="button" id="tab-staff">People</button><button type="button" id="tab-templates">Templates</button><button type="button" id="tab-settings" hidden>Settings</button></nav>
     <div class="account"><span class="soft" id="who"></span>
       <button id="show-password">Change password</button><button id="log-out">Log out</button></div>
@@ -61,6 +61,7 @@
       <p class="soft" id="auto-note"></p>
       <div class="cols">
         <div class="panel list" id="day-list"></div>
+        <div class="panel list" id="next" hidden></div>
         <form class="panel" id="wish" hidden>
           <h2 id="w-title"></h2>
           <p id="w-status" role="status"></p>
