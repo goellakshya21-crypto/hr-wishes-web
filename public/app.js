@@ -177,7 +177,7 @@ async function loadPeople() {
 
 const KINDS = {  // [name in the list of mails, explanation]
   message: ['', ''],
-  birthday: ['Birthday wish', 'Comes with a birthday picture.'],
+  birthday: ['Birthday wish', 'Comes with the birthday card, with each person\'s name on it.'],
   anniversary: ['Work anniversary wish', 'Comes with an anniversary picture.'],
   festival: ['Festival greeting', 'Comes with a festive picture.'],
 };

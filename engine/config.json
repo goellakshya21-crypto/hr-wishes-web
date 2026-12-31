@@ -8,9 +8,10 @@
     "birthday": {
       "date_column": "date_of_birth",
       "greeting": "Happy Birthday",
+      "subject": "Happy Birthday - [name]",
       "messages": "templates/birthday_messages.txt",
-      "template": "templates/wish.html",
-      "image": "images/birthday"
+      "template": "templates/birthday.html",
+      "card": {"picture": "pictures/birthday.jpg", "x": 747, "y": 1137.5, "size": 72, "width": 1080}
     },
     "anniversary": {
       "date_column": "joining_date",

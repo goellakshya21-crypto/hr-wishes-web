@@ -11,6 +11,7 @@ import time
 import traceback
 import uuid
 from datetime import date, datetime, timedelta
+from functools import cache
 from pathlib import Path
 
 if hasattr(time, "tzset"):  # not on Windows, where the PC's own time is used
@@ -18,6 +19,7 @@ if hasattr(time, "tzset"):  # not on Windows, where the PC's own time is used
     time.tzset()
 
 import app
+import card
 import database
 import microsoft
 
@@ -94,6 +96,7 @@ def work(run_id, start):
             app.SITE, app.SAVED, app.FETCH_BACKUP, app.PLACE = online, files.save, files.fetch_backup, online.url
             microsoft.PEOPLE = {p["user"]: {"email": p["email"], "mailbox": p["mailbox"] or {}} for p in online.read_mailboxes()}
             microsoft.KEEP = online.save_mailbox
+            card.READ = cache(online.read_file)  # once in each run, and only if a card goes out
             do_everything(online, run_id, files)
             next_run = next_time()
         online.end_run(run_id, next_run)

@@ -109,6 +109,7 @@ create table if not exists public.engine (
 insert into public.engine (id) values (1) on conflict (id) do nothing;
 
 -- What the online program keeps: the employee list, the texts, the settings, and what was sent. Nobody can read this directly.
+-- Also the birthday card, as pictures/birthday.jpg: a picture without a name on it, in base64.
 create table if not exists public.files (
   name text primary key,
   content text not null,
@@ -346,7 +347,8 @@ language sql stable security definer set search_path = '' as $$
   select coalesce(given = (select decrypted_secret from vault.decrypted_secrets where name = 'hr_wishes_run_key'), false)
 $$;
 
--- Starts a run and gives it the files. The backups of the employee list are only named, because they are rarely needed.
+-- Starts a run and gives it the files. The backups of the employee list are only named, because they are rarely needed. Pictures are
+-- read one by one when a mail needs them.
 create or replace function public.start_run(run_id uuid) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare
@@ -367,7 +369,7 @@ begin
   end if;
   update public.engine set run = run_id, until = clock_timestamp() + interval '3 minutes' where id = 1;
   return jsonb_build_object('state', 'run',
-    'files', (select coalesce(jsonb_object_agg(name, content), '{}') from public.files where name not like '%/backups/%'),
+    'files', (select coalesce(jsonb_object_agg(name, content), '{}') from public.files where name not like '%/backups/%' and name not like 'pictures/%'),
     'backups', (select coalesce(jsonb_agg(name order by name), '[]') from public.files where name like '%/backups/%'));
 end $$;
 

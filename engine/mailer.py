@@ -8,6 +8,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from string import Template
 
+import card
 import cleaning
 import employees
 
@@ -63,7 +64,8 @@ def load_texts(config, festivals=None):
     for name, occasion in config["occasions"].items():
         if occasion.get("messages"):
             lines = (BASE / occasion["messages"]).read_text(encoding="utf-8").splitlines()
-            texts[name] = [{"subject": f"{occasion['greeting']}, [name]!", "message": x.strip()} for x in lines if x.strip()]
+            subject = occasion.get("subject") or f"{occasion['greeting']}, [name]!"
+            texts[name] = [{"subject": subject, "message": x.strip()} for x in lines if x.strip()]
         for row in festivals.get(occasion.get("everyone_file"), []):
             texts[f"{name}: {row['name']}"] = [{"subject": f"{row['greeting']}, [name]!", "message": row["message"]}]
     try:
@@ -196,13 +198,15 @@ def build_email(wish, config):
     subject, message = wish_text(wish)
     values = {**info, **wish["values"], "message": message, "sender_name": config["sender_name"]}
 
-    inline = {}
-    if occasion.get("image"):
+    inline = {}  # {its name in the mail: (file name, what is in it)}
+    if occasion.get("card"):
+        inline["banner"] = f"{occasion['greeting']}.jpg", card.with_name(occasion["card"], info["name"])
+    elif occasion.get("image"):
         image = BASE / occasion["image"]
         if image.is_dir():
             image = pick(sorted(p for p in image.iterdir() if p.suffix.lower() in IMAGE_TYPES),
                          f"banner {seed}", year)
-        inline["banner"] = image
+        inline["banner"] = image.name, image.read_bytes()
 
     safe = {k: html.escape(v) for k, v in values.items()}
     safe["message"] = safe["message"].replace("\n", "<br>")
@@ -210,14 +214,10 @@ def build_email(wish, config):
         f'<tr><td><img src="cid:banner" width="600" alt="{safe["greeting"]}" style="display:block;"></td></tr>'
         if "banner" in inline else ""
     )
-    email = {
+    return {
         "to": info["email"],
         "subject": subject,
         "message": message,
         "html": Template((BASE / occasion["template"]).read_text(encoding="utf-8")).substitute(safe),
         "inline": inline,
     }
-    for path in inline.values():
-        if not path.is_file():
-            raise FileNotFoundError(f"missing file {path}")
-    return email

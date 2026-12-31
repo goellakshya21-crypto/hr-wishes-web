@@ -361,14 +361,11 @@ def schedule_wishes():
             info = wish["person"]["info"]
             if saved_status(state, key, info):
                 continue  # already sent, scheduled, skipped or cancelled
-            try:
-                email = mailer.build_email(wish, config)
-            except Exception:
-                continue  # a file is missing; the log shows it
+            subject, message = mailer.wish_text(wish)
             state.pop(key, None)
             state[key] = {
                 "status": "scheduled", "auto": True, "send_at": max(f"{date.today()}T{auto['time']}", soon()),
-                "email": info["email"], "name": info["name"], "subject": email["subject"], "message": email["message"],
+                "email": info["email"], "name": info["name"], "subject": subject, "message": message,
             }
             known = -1
     if known < 0:

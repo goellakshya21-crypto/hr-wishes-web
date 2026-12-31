@@ -6,7 +6,8 @@ $('settings').innerHTML = `
     <form class="panel" id="e-form">
       <h3 class="top">Mails</h3>
       <p class="soft">Everyone's mails go out from their own mailbox, which they connect at the top of the page.</p>
-      <div class="field"><label for="e-name">Name under each mail</label><input type="text" id="e-name" maxlength="100" placeholder="HR Team" required></div>
+      <div class="field"><label for="e-name">Name under each mail</label><input type="text" id="e-name" maxlength="100" placeholder="HR Team" required>
+        <small>Birthday mails always end with "Team HR", like the birthday card.</small></div>
       <div class="field" id="e-test-box" hidden><label for="e-test">Test address</label><input type="email" id="e-test" required>
         <small>In test mode every mail goes here, not to the employees.</small></div>
       <div class="field"><label for="e-expires">Last day of the app's key for Microsoft</label><input type="date" id="e-expires">

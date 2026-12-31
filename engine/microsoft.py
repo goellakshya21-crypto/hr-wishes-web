@@ -13,6 +13,7 @@ import time
 import urllib.error
 import urllib.request
 from datetime import date, datetime
+from pathlib import Path
 from urllib.parse import urlencode
 
 LOGIN = os.environ.get("MICROSOFT_LOGIN", "https://login.microsoftonline.com")
@@ -185,9 +186,9 @@ def connect(code, verifier, back):
 
 # ---------- sending ----------
 
-def picture(cid, path):
-    return {"@odata.type": "#microsoft.graph.fileAttachment", "name": path.name, "contentType": TYPES[path.suffix.lower()],
-            "contentId": cid, "isInline": True, "contentBytes": base64.b64encode(path.read_bytes()).decode()}
+def picture(cid, name, content):
+    return {"@odata.type": "#microsoft.graph.fileAttachment", "name": name, "contentType": TYPES[Path(name).suffix.lower()],
+            "contentId": cid, "isInline": True, "contentBytes": base64.b64encode(content).decode()}
 
 
 def send(email, who):
@@ -200,7 +201,7 @@ def send(email, who):
     body = {"saveToSentItems": True, "message": {
         "subject": email["subject"], "body": {"contentType": "HTML", "content": email["html"]},
         "toRecipients": people([email["to"]]), "ccRecipients": people(email.get("cc") or []),
-        "attachments": [picture(cid, path) for cid, path in email["inline"].items()]}}
+        "attachments": [picture(cid, *file) for cid, file in email["inline"].items()]}}
     time.sleep(max(0, LAST.get(who, 0) + SECONDS_BETWEEN - time.monotonic()))
     LAST[who] = time.monotonic()
     try:

@@ -1,6 +1,7 @@
 // The ready-made texts on New mail: [name in the list, subject, message]. [name] and [years] are filled in for each person.
 window.READY_TEXTS = {
   "birthday": [
+    ["Cheers to you", "Happy Birthday - [name]", "Cheers to you on your birthday! May your day be as fantastic as you are, and may the year ahead be filled with great achievements."],
     ["Warm wishes", "Happy Birthday, [name]!", "Wishing you a very happy birthday! We hope your day is full of good company and the year ahead is a great one."],
     ["Health and happiness", "Happy Birthday, [name]!", "Many happy returns of the day! May the coming year bring you good health, happiness and plenty to celebrate."],
     ["Short and cheerful", "Happy Birthday, [name]!", "Happy birthday! Here's to a day of laughter, good food and time with the people you care about."],
